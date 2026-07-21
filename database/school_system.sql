@@ -295,3 +295,63 @@ WHERE r.code IN ('super_admin', 'dos', 'director', 'secretary', 'teacher')
       SELECT 1 FROM role_permissions rp
       WHERE rp.role_id = r.id AND rp.permission_id = p.id
   );
+
+-- ============================================================
+-- Authentication Module: login history + remember-me tokens
+-- ============================================================
+
+-- Full historical login trail (every attempt, success or failure). Distinct
+-- from login_attempts, which is only a short-lived rate-limit counter.
+CREATE TABLE IF NOT EXISTS login_logs (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED DEFAULT NULL,
+    username_attempted VARCHAR(190) NOT NULL,
+    ip_address VARCHAR(45) NOT NULL,
+    user_agent VARCHAR(255) DEFAULT NULL,
+    success TINYINT(1) NOT NULL DEFAULT 0,
+    failure_reason VARCHAR(50) DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_login_logs_user (user_id),
+    KEY idx_login_logs_created (created_at),
+    KEY idx_login_logs_ip_created (ip_address, created_at),
+    CONSTRAINT fk_login_logs_user FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE SET NULL
+        ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- "Remember me" persistent login. Selector is looked up directly (safe,
+-- not secret); validator is only ever compared as a hash via hash_equals,
+-- and rotates on every use so a replayed stolen cookie is detectable.
+CREATE TABLE IF NOT EXISTS remember_tokens (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    selector CHAR(24) NOT NULL,
+    validator_hash CHAR(64) NOT NULL,
+    ip_address VARCHAR(45) DEFAULT NULL,
+    user_agent VARCHAR(255) DEFAULT NULL,
+    expires_at DATETIME NOT NULL,
+    revoked_at DATETIME DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_remember_tokens_selector (selector),
+    KEY idx_remember_tokens_user (user_id),
+    KEY idx_remember_tokens_expires (expires_at),
+    CONSTRAINT fk_remember_tokens_user FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON DELETE CASCADE
+        ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO permissions (module, code, name, description)
+SELECT 'profile', 'profile.manage', 'Manage own profile', 'Edit own profile details and change own password'
+WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'profile.manage');
+
+-- Every account, of every role, can manage their own profile.
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code = 'profile.manage'
+WHERE NOT EXISTS (
+    SELECT 1 FROM role_permissions rp
+    WHERE rp.role_id = r.id AND rp.permission_id = p.id
+);

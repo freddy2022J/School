@@ -39,3 +39,5 @@ enforce_https_if_production();
 set_security_headers();
 
 $conn = db_connection();
+
+attempt_remember_me_login($conn);

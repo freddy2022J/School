@@ -304,6 +304,24 @@ function get_dashboard_route_for_role(mysqli $conn, int $userId): string
     return $roleDashboards[$roleCode] ?? '/School/dashboard.php';
 }
 
+function record_login_log(mysqli $conn, ?int $userId, string $usernameAttempted, bool $success, ?string $failureReason): void
+{
+    $sql = 'INSERT INTO login_logs (user_id, username_attempted, ip_address, user_agent, success, failure_reason) VALUES (?, ?, ?, ?, ?, ?)';
+    $stmt = mysqli_prepare($conn, $sql);
+    if (!$stmt) {
+        log_app_error('Login log prepare failed: ' . mysqli_error($conn));
+        return;
+    }
+
+    $ip = get_client_ip();
+    $ua = get_user_agent();
+    $successInt = $success ? 1 : 0;
+
+    mysqli_stmt_bind_param($stmt, 'isssis', $userId, $usernameAttempted, $ip, $ua, $successInt, $failureReason);
+    mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+}
+
 function auth_login(mysqli $conn, string $identifier, string $password, bool $issueApiToken = false): array
 {
     $identifier = normalize_string($identifier, 100);
@@ -314,6 +332,7 @@ function auth_login(mysqli $conn, string $identifier, string $password, bool $is
     }
 
     if (is_login_locked($conn, $identifier, $ip)) {
+        record_login_log($conn, null, $identifier, false, 'locked');
         return ['success' => false, 'message' => 'Account temporarily locked due to failed attempts. Try again later.'];
     }
 
@@ -321,20 +340,24 @@ function auth_login(mysqli $conn, string $identifier, string $password, bool $is
     if (!$user) {
         password_verify($password, DUMMY_PASSWORD_HASH);
         register_failed_login_attempt($conn, $identifier, $ip);
+        record_login_log($conn, null, $identifier, false, 'not_found');
         return ['success' => false, 'message' => 'Invalid credentials.'];
     }
 
     if ((int) $user['is_deleted'] === 1 || (int) $user['is_active'] !== 1) {
         password_verify($password, DUMMY_PASSWORD_HASH);
+        record_login_log($conn, (int) $user['id'], $identifier, false, 'inactive');
         return ['success' => false, 'message' => 'Account is inactive.'];
     }
 
     if (!password_verify($password, (string) $user['password_hash'])) {
         register_failed_login_attempt($conn, $identifier, $ip);
+        record_login_log($conn, (int) $user['id'], $identifier, false, 'bad_password');
         return ['success' => false, 'message' => 'Invalid credentials.'];
     }
 
     clear_login_attempts($conn, $identifier, $ip);
+    record_login_log($conn, (int) $user['id'], $identifier, true, null);
 
     session_regenerate_id(true);
     $_SESSION['user_id'] = (int) $user['id'];
@@ -374,8 +397,13 @@ function auth_login(mysqli $conn, string $identifier, string $password, bool $is
     return $response;
 }
 
-function logout_user(): void
+function logout_user(mysqli $conn): void
 {
+    if (isset($_COOKIE[REMEMBER_COOKIE_NAME])) {
+        forget_remember_me($conn, (string) $_COOKIE[REMEMBER_COOKIE_NAME]);
+    }
+    clear_remember_cookie();
+
     $_SESSION = [];
 
     if (ini_get('session.use_cookies')) {
@@ -392,6 +420,175 @@ function logout_user(): void
     }
 
     session_destroy();
+}
+
+function remember_cookie_options(int $expires): array
+{
+    $isHttps = (
+        (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ||
+        (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443)
+    );
+
+    return [
+        'expires' => $expires,
+        'path' => '/School/',
+        'domain' => '',
+        'secure' => $isHttps,
+        'httponly' => true,
+        'samesite' => 'Strict',
+    ];
+}
+
+function set_remember_cookie(string $value, int $days = REMEMBER_TOKEN_DAYS): void
+{
+    setcookie(REMEMBER_COOKIE_NAME, $value, remember_cookie_options(time() + ($days * 86400)));
+}
+
+function clear_remember_cookie(): void
+{
+    setcookie(REMEMBER_COOKIE_NAME, '', remember_cookie_options(time() - 42000));
+    unset($_COOKIE[REMEMBER_COOKIE_NAME]);
+}
+
+function create_remember_me(mysqli $conn, int $userId): void
+{
+    $selector = bin2hex(random_bytes(12));
+    $validator = random_token(32);
+    $validatorHash = hash('sha256', $validator);
+    $expires = date('Y-m-d H:i:s', time() + (REMEMBER_TOKEN_DAYS * 86400));
+
+    $sql = 'INSERT INTO remember_tokens (user_id, selector, validator_hash, ip_address, user_agent, expires_at) VALUES (?, ?, ?, ?, ?, ?)';
+    $stmt = mysqli_prepare($conn, $sql);
+    if (!$stmt) {
+        log_app_error('Create remember token prepare failed: ' . mysqli_error($conn));
+        return;
+    }
+
+    $ip = get_client_ip();
+    $ua = get_user_agent();
+    mysqli_stmt_bind_param($stmt, 'isssss', $userId, $selector, $validatorHash, $ip, $ua, $expires);
+    $ok = mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+
+    if ($ok) {
+        set_remember_cookie($selector . ':' . $validator);
+    }
+}
+
+// Validates a "selector:validator" cookie and, if valid, logs the bearer in
+// and rotates the token. If the selector is known but the validator doesn't
+// match, every token for that user is revoked -- a mismatch on a known
+// selector means the original cookie was likely copied/stolen and replayed.
+function attempt_remember_me_login(mysqli $conn): bool
+{
+    if (current_user_id() > 0) {
+        return true;
+    }
+
+    $cookie = (string) ($_COOKIE[REMEMBER_COOKIE_NAME] ?? '');
+    if ($cookie === '' || !str_contains($cookie, ':')) {
+        return false;
+    }
+
+    [$selector, $validator] = explode(':', $cookie, 2);
+
+    // Deliberately does NOT filter out revoked/expired rows here: a selector
+    // that's already been rotated away must still be found so its reuse can
+    // be recognized as theft, rather than silently looking like "not found".
+    $sql = 'SELECT id, user_id, validator_hash, revoked_at, expires_at FROM remember_tokens WHERE selector = ? LIMIT 1';
+    $stmt = mysqli_prepare($conn, $sql);
+    if (!$stmt) {
+        log_app_error('Remember token lookup prepare failed: ' . mysqli_error($conn));
+        return false;
+    }
+
+    mysqli_stmt_bind_param($stmt, 's', $selector);
+    mysqli_stmt_execute($stmt);
+    $row = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+    mysqli_stmt_close($stmt);
+
+    if (!$row) {
+        clear_remember_cookie();
+        return false;
+    }
+
+    $userId = (int) $row['user_id'];
+
+    if ($row['revoked_at'] !== null) {
+        // This selector was already consumed and rotated away once before;
+        // seeing it again means the old cookie value leaked and is being
+        // replayed. Kill every token for the account as a precaution.
+        revoke_all_remember_tokens_for_user($conn, $userId);
+        clear_remember_cookie();
+        insert_audit_log($conn, $userId, 'REMEMBER_TOKEN_REUSE_DETECTED', 'users', $userId, null, ['ip_address' => get_client_ip(), 'reason' => 'revoked_selector_replayed']);
+        return false;
+    }
+
+    if (strtotime((string) $row['expires_at']) <= time()) {
+        clear_remember_cookie();
+        return false;
+    }
+
+    if (!hash_equals((string) $row['validator_hash'], hash('sha256', $validator))) {
+        revoke_all_remember_tokens_for_user($conn, $userId);
+        clear_remember_cookie();
+        insert_audit_log($conn, $userId, 'REMEMBER_TOKEN_REUSE_DETECTED', 'users', $userId, null, ['ip_address' => get_client_ip()]);
+        return false;
+    }
+
+    $revokeStmt = mysqli_prepare($conn, 'UPDATE remember_tokens SET revoked_at = NOW() WHERE id = ?');
+    $tokenId = (int) $row['id'];
+    mysqli_stmt_bind_param($revokeStmt, 'i', $tokenId);
+    mysqli_stmt_execute($revokeStmt);
+    mysqli_stmt_close($revokeStmt);
+
+    $user = get_current_user_basic($conn, $userId);
+    if ($user === null) {
+        clear_remember_cookie();
+        return false;
+    }
+
+    session_regenerate_id(true);
+    $_SESSION['user_id'] = $userId;
+    $_SESSION['role_id'] = (int) $user['role_id'];
+    unset($_SESSION['permissions_cache']);
+
+    create_remember_me($conn, $userId);
+    insert_audit_log($conn, $userId, 'LOGIN_VIA_REMEMBER_ME', 'users', $userId, null, ['ip_address' => get_client_ip()]);
+
+    return true;
+}
+
+function forget_remember_me(mysqli $conn, string $cookie): void
+{
+    if (!str_contains($cookie, ':')) {
+        return;
+    }
+
+    [$selector] = explode(':', $cookie, 2);
+
+    $sql = 'UPDATE remember_tokens SET revoked_at = NOW() WHERE selector = ?';
+    $stmt = mysqli_prepare($conn, $sql);
+    if (!$stmt) {
+        return;
+    }
+
+    mysqli_stmt_bind_param($stmt, 's', $selector);
+    mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+}
+
+function revoke_all_remember_tokens_for_user(mysqli $conn, int $userId): void
+{
+    $sql = 'UPDATE remember_tokens SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL';
+    $stmt = mysqli_prepare($conn, $sql);
+    if (!$stmt) {
+        return;
+    }
+
+    mysqli_stmt_bind_param($stmt, 'i', $userId);
+    mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
 }
 
 function create_user_account(
@@ -609,6 +806,121 @@ function reset_password_with_token(mysqli $conn, string $token, string $newPassw
     }
 
     mysqli_commit($conn);
+    revoke_all_remember_tokens_for_user($conn, $userId);
 
     return ['success' => true, 'message' => 'Password has been reset successfully.'];
+}
+
+function change_own_password(mysqli $conn, int $userId, string $currentPassword, string $newPassword, string $confirmPassword): array
+{
+    if ($newPassword !== $confirmPassword) {
+        return ['success' => false, 'message' => 'New password and confirmation do not match.', 'errors' => ['confirm_password' => 'Does not match.']];
+    }
+
+    if (!validate_password_strength($newPassword)) {
+        return ['success' => false, 'message' => 'Password does not meet strength requirements.', 'errors' => ['new_password' => 'Must be at least 10 chars with uppercase, lowercase, and a number.']];
+    }
+
+    $sql = 'SELECT password_hash FROM users WHERE id = ? AND is_active = 1 AND is_deleted = 0 LIMIT 1';
+    $stmt = mysqli_prepare($conn, $sql);
+    if (!$stmt) {
+        log_app_error('Change password lookup prepare failed: ' . mysqli_error($conn));
+        return ['success' => false, 'message' => 'Unable to change password now.'];
+    }
+
+    mysqli_stmt_bind_param($stmt, 'i', $userId);
+    mysqli_stmt_execute($stmt);
+    $row = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+    mysqli_stmt_close($stmt);
+
+    if (!$row || !password_verify($currentPassword, (string) $row['password_hash'])) {
+        return ['success' => false, 'message' => 'Current password is incorrect.', 'errors' => ['current_password' => 'Incorrect.']];
+    }
+
+    $hashAlgo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_BCRYPT;
+    $newHash = password_hash($newPassword, $hashAlgo);
+
+    mysqli_begin_transaction($conn);
+
+    $updateSql = 'UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?';
+    $updateStmt = mysqli_prepare($conn, $updateSql);
+    if (!$updateStmt) {
+        mysqli_rollback($conn);
+        return ['success' => false, 'message' => 'Unable to change password now.'];
+    }
+
+    mysqli_stmt_bind_param($updateStmt, 'si', $newHash, $userId);
+    $ok = mysqli_stmt_execute($updateStmt);
+    mysqli_stmt_close($updateStmt);
+
+    if (!$ok) {
+        mysqli_rollback($conn);
+        return ['success' => false, 'message' => 'Unable to change password now.'];
+    }
+
+    $auditOk = insert_audit_log($conn, $userId, 'PASSWORD_CHANGE', 'users', $userId, null, ['password_changed' => true]);
+    if (!$auditOk) {
+        mysqli_rollback($conn);
+        return ['success' => false, 'message' => 'Unable to change password now.'];
+    }
+
+    mysqli_commit($conn);
+    revoke_all_remember_tokens_for_user($conn, $userId);
+
+    return ['success' => true, 'message' => 'Password changed successfully.'];
+}
+
+function update_own_profile(mysqli $conn, int $userId, string $fullName, string $email, ?string $phone): array
+{
+    $errors = [];
+    $fullName = normalize_string($fullName, 190);
+    $email = normalize_string($email, 190);
+    $phone = normalize_string((string) $phone, 30);
+
+    if ($fullName === '') {
+        $errors['full_name'] = 'Full name is required.';
+    }
+    if (!is_valid_email($email)) {
+        $errors['email'] = 'Invalid email format.';
+    }
+
+    if (!empty($errors)) {
+        return ['success' => false, 'message' => 'Validation failed.', 'errors' => $errors];
+    }
+
+    $checkSql = 'SELECT id FROM users WHERE email = ? AND id != ? AND is_deleted = 0 LIMIT 1';
+    $checkStmt = mysqli_prepare($conn, $checkSql);
+    mysqli_stmt_bind_param($checkStmt, 'si', $email, $userId);
+    mysqli_stmt_execute($checkStmt);
+    $exists = mysqli_fetch_assoc(mysqli_stmt_get_result($checkStmt));
+    mysqli_stmt_close($checkStmt);
+
+    if ($exists) {
+        return ['success' => false, 'message' => 'That email is already in use by another account.', 'errors' => ['email' => 'Already in use.']];
+    }
+
+    $before = get_current_user_basic($conn, $userId);
+
+    $sql = 'UPDATE users SET full_name = ?, email = ?, phone = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?';
+    $stmt = mysqli_prepare($conn, $sql);
+    if (!$stmt) {
+        log_app_error('Update profile prepare failed: ' . mysqli_error($conn));
+        return ['success' => false, 'message' => 'Unable to update profile now.'];
+    }
+
+    mysqli_stmt_bind_param($stmt, 'sssi', $fullName, $email, $phone, $userId);
+    $ok = mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+
+    if (!$ok) {
+        return ['success' => false, 'message' => 'Unable to update profile now.'];
+    }
+
+    insert_audit_log($conn, $userId, 'PROFILE_UPDATE', 'users', $userId, $before, [
+        'full_name' => $fullName,
+        'email' => $email,
+        'phone' => $phone,
+    ]);
+
+    return ['success' => true, 'message' => 'Profile updated successfully.'];
 }

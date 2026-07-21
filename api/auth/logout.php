@@ -11,6 +11,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
 }
 
 $userId = require_authentication(true);
-logout_user();
+logout_user($conn);
 
 json_response(true, ['user_id' => $userId], 'Logged out successfully.', [], 200);

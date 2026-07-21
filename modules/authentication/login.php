@@ -27,9 +27,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     } else {
         $identifier = normalize_string($_POST['identifier'] ?? '', 190);
         $password = (string) ($_POST['password'] ?? '');
+        $rememberMe = !empty($_POST['remember_me']);
 
         $result = auth_login($conn, $identifier, $password, false);
         if (!empty($result['success'])) {
+            if ($rememberMe) {
+                create_remember_me($conn, (int) $result['user']['id']);
+            }
             $destination = $safeRedirect !== '' ? $safeRedirect : (string) ($result['redirect_to'] ?? '/School/dashboard.php');
             redirect_to($destination);
         }
@@ -96,6 +100,12 @@ require __DIR__ . '/../../app/includes/header.php';
                             Show
                         </button>
                     </div>
+                </div>
+
+                <div class="flex items-center">
+                    <input id="remember_me" name="remember_me" type="checkbox" value="1"
+                           class="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500">
+                    <label for="remember_me" class="ml-2 text-sm text-slate-600">Remember me on this device</label>
                 </div>
 
                 <button type="submit" id="submitBtn"

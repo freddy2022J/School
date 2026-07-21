@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/validation_helper.php';
+
 function h(string $value): string
 {
     return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
@@ -14,6 +16,11 @@ function get_client_ip(): string
     }
 
     return $ip;
+}
+
+function get_user_agent(): string
+{
+    return normalize_string($_SERVER['HTTP_USER_AGENT'] ?? '', 255);
 }
 
 function log_app_error(string $message): void

@@ -18,10 +18,15 @@ if (empty($input)) {
 $identifier = normalize_string($input['identifier'] ?? '', 190);
 $password = (string) ($input['password'] ?? '');
 $issueToken = !empty($input['issue_api_token']);
+$rememberMe = !empty($input['remember_me']);
 
 $result = auth_login($conn, $identifier, $password, $issueToken);
 if (empty($result['success'])) {
     json_response(false, null, (string) ($result['message'] ?? 'Login failed.'), [], 401);
+}
+
+if ($rememberMe) {
+    create_remember_me($conn, (int) $result['user']['id']);
 }
 
 json_response(true, [

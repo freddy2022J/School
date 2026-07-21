@@ -16,6 +16,8 @@ const LOGIN_MAX_ATTEMPTS = 5;
 const LOGIN_LOCKOUT_MINUTES = 15;
 const PASSWORD_RESET_EXPIRY_MINUTES = 30;
 const API_TOKEN_EXPIRY_HOURS = 24;
+const REMEMBER_TOKEN_DAYS = 30;
+const REMEMBER_COOKIE_NAME = 'sms_remember';
 
 // CORS (adjust in production)
 const API_ALLOWED_ORIGINS = [

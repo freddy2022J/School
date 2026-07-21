@@ -142,6 +142,11 @@ function build_sidebar_menu(mysqli $conn, int $userId): array
             'path' => '/School/modules/academic_years/index.php',
             'permission' => 'academic.view',
         ],
+        [
+            'label' => 'My Profile',
+            'path' => '/School/modules/profile/index.php',
+            'permission' => 'profile.manage',
+        ],
     ];
 
     $allowed = [];
