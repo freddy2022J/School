@@ -1,0 +1,6 @@
+# Runtime logs are regenerated; never commit their contents.
+logs/**/*.log
+
+# User-uploaded content is environment data, not source.
+storage/*/*
+!storage/*/.gitkeep
