@@ -1,0 +1,71 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/helpers.php';
+
+function ensure_upload_storage_exists(): bool
+{
+    if (is_dir(UPLOAD_STORAGE_PATH)) {
+        return true;
+    }
+
+    return mkdir(UPLOAD_STORAGE_PATH, 0750, true);
+}
+
+function secure_upload_file(array $file, array $allowedMimeTypes): array
+{
+    if (!ensure_upload_storage_exists()) {
+        return ['success' => false, 'message' => 'Upload storage is not available.'];
+    }
+
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        return ['success' => false, 'message' => 'Upload failed.'];
+    }
+
+    $tmpName = (string) ($file['tmp_name'] ?? '');
+    $size = (int) ($file['size'] ?? 0);
+
+    if ($size <= 0 || $size > MAX_UPLOAD_BYTES) {
+        return ['success' => false, 'message' => 'Invalid file size.'];
+    }
+
+    if (!is_uploaded_file($tmpName)) {
+        return ['success' => false, 'message' => 'Invalid upload source.'];
+    }
+
+    $finfo = finfo_open(FILEINFO_MIME_TYPE);
+    if ($finfo === false) {
+        return ['success' => false, 'message' => 'Unable to validate file type.'];
+    }
+
+    $mimeType = finfo_file($finfo, $tmpName);
+    finfo_close($finfo);
+
+    if ($mimeType === false || !in_array($mimeType, $allowedMimeTypes, true)) {
+        return ['success' => false, 'message' => 'File type is not allowed.'];
+    }
+
+    $extensionMap = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'application/pdf' => 'pdf',
+    ];
+
+    $extension = $extensionMap[$mimeType] ?? 'bin';
+    $generatedName = random_token(16) . '.' . $extension;
+    $destination = rtrim(UPLOAD_STORAGE_PATH, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $generatedName;
+
+    if (!move_uploaded_file($tmpName, $destination)) {
+        return ['success' => false, 'message' => 'Could not store uploaded file.'];
+    }
+
+    return [
+        'success' => true,
+        'message' => 'File uploaded successfully.',
+        'data' => [
+            'stored_name' => $generatedName,
+            'mime_type' => $mimeType,
+            'size' => $size,
+        ],
+    ];
+}
