@@ -27,4 +27,5 @@ if (empty($result['success'])) {
 json_response(true, [
     'user' => $result['user'],
     'api_token' => $result['api_token'] ?? null,
+    'redirect_to' => $result['redirect_to'] ?? '/School/dashboard.php',
 ], (string) $result['message'], [], 200);

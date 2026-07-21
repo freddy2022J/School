@@ -15,6 +15,12 @@ function require_authentication(bool $isApi = false): int
         json_response(false, null, 'Authentication required.', [], 401);
     }
 
-    redirect_to('/School/login.php');
+    $requestedPath = (string) ($_SERVER['REQUEST_URI'] ?? '');
+    $loginUrl = '/School/login.php';
+    if (is_safe_local_redirect_path($requestedPath)) {
+        $loginUrl .= '?redirect=' . urlencode($requestedPath);
+    }
+
+    redirect_to($loginUrl);
     return 0;
 }

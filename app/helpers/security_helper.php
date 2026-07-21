@@ -27,6 +27,25 @@ function redirect_to(string $path): void
     exit;
 }
 
+function is_safe_local_redirect_path(?string $path): bool
+{
+    if ($path === null || $path === '') {
+        return false;
+    }
+
+    // Must be an absolute in-app path (e.g. /School/modules/x.php), never a
+    // scheme, a protocol-relative "//host" URL, or a backslash trick.
+    if (!str_starts_with($path, '/School/') || str_starts_with($path, '//')) {
+        return false;
+    }
+
+    if (str_contains($path, '://') || str_contains($path, '\\')) {
+        return false;
+    }
+
+    return true;
+}
+
 function read_json_input(): array
 {
     $raw = file_get_contents('php://input');

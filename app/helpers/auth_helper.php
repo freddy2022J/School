@@ -259,6 +259,51 @@ function require_bearer_auth_user_id(mysqli $conn): int
     return $userId;
 }
 
+// Never authenticates anything; exists purely so a nonexistent-user lookup
+// spends the same CPU time as a real password_verify(), closing a timing
+// side-channel that would otherwise let an attacker enumerate valid usernames.
+const DUMMY_PASSWORD_HASH = '$2y$10$THvzur8Q6ls63KnL9fkG4ONSUuK8rAg29U40wiOb9l9rIAUjboFV.';
+
+function get_login_lockout_info(mysqli $conn, string $username, string $ip): array
+{
+    $row = get_login_attempt_row($conn, $username, $ip);
+    if (!$row) {
+        return ['locked' => false, 'locked_until' => null, 'attempts_remaining' => LOGIN_MAX_ATTEMPTS];
+    }
+
+    $lockedUntil = !empty($row['locked_until']) ? (string) $row['locked_until'] : null;
+    $locked = $lockedUntil !== null && strtotime($lockedUntil) > time();
+    $remaining = max(0, LOGIN_MAX_ATTEMPTS - (int) $row['attempt_count']);
+
+    return [
+        'locked' => $locked,
+        'locked_until' => $locked ? $lockedUntil : null,
+        'attempts_remaining' => $remaining,
+    ];
+}
+
+function get_dashboard_route_for_role(mysqli $conn, int $userId): string
+{
+    // Single source of truth for post-login routing. Every role falls back
+    // to the shared dashboard today; give a role its own entry here once a
+    // dedicated dashboard module actually ships for it.
+    $roleDashboards = [];
+
+    $roleId = get_user_role_id($conn, $userId);
+    $roleCode = null;
+
+    if ($roleId !== null) {
+        $stmt = mysqli_prepare($conn, 'SELECT code FROM roles WHERE id = ? LIMIT 1');
+        mysqli_stmt_bind_param($stmt, 'i', $roleId);
+        mysqli_stmt_execute($stmt);
+        $row = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+        mysqli_stmt_close($stmt);
+        $roleCode = $row ? (string) $row['code'] : null;
+    }
+
+    return $roleDashboards[$roleCode] ?? '/School/dashboard.php';
+}
+
 function auth_login(mysqli $conn, string $identifier, string $password, bool $issueApiToken = false): array
 {
     $identifier = normalize_string($identifier, 100);
@@ -274,11 +319,13 @@ function auth_login(mysqli $conn, string $identifier, string $password, bool $is
 
     $user = find_user_by_identifier($conn, $identifier);
     if (!$user) {
+        password_verify($password, DUMMY_PASSWORD_HASH);
         register_failed_login_attempt($conn, $identifier, $ip);
         return ['success' => false, 'message' => 'Invalid credentials.'];
     }
 
     if ((int) $user['is_deleted'] === 1 || (int) $user['is_active'] !== 1) {
+        password_verify($password, DUMMY_PASSWORD_HASH);
         return ['success' => false, 'message' => 'Account is inactive.'];
     }
 
@@ -303,6 +350,8 @@ function auth_login(mysqli $conn, string $identifier, string $password, bool $is
         mysqli_stmt_close($stmt);
     }
 
+    insert_audit_log($conn, (int) $user['id'], 'LOGIN_SUCCESS', 'users', (int) $user['id'], null, ['ip_address' => $ip]);
+
     $response = [
         'success' => true,
         'message' => 'Login successful.',
@@ -312,6 +361,7 @@ function auth_login(mysqli $conn, string $identifier, string $password, bool $is
             'username' => (string) $user['username'],
             'full_name' => (string) $user['full_name'],
         ],
+        'redirect_to' => get_dashboard_route_for_role($conn, (int) $user['id']),
     ];
 
     if ($issueApiToken) {

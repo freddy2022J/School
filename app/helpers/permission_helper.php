@@ -22,6 +22,23 @@ function get_user_role_id(mysqli $conn, int $userId): ?int
     return $row ? (int) $row['role_id'] : null;
 }
 
+function get_user_role_name(mysqli $conn, int $userId): ?string
+{
+    $sql = 'SELECT r.name FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1';
+    $stmt = mysqli_prepare($conn, $sql);
+    if (!$stmt) {
+        log_app_error('Role name lookup prepare failed: ' . mysqli_error($conn));
+        return null;
+    }
+
+    mysqli_stmt_bind_param($stmt, 'i', $userId);
+    mysqli_stmt_execute($stmt);
+    $row = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+    mysqli_stmt_close($stmt);
+
+    return $row ? (string) $row['name'] : null;
+}
+
 function fetch_user_permissions(mysqli $conn, int $userId): array
 {
     $roleId = get_user_role_id($conn, $userId);
