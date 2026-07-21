@@ -29,6 +29,10 @@ const API_ALLOWED_ORIGINS = [
 // Upload constraints
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5MB
 const UPLOAD_STORAGE_PATH = __DIR__ . '/../../storage/documents';
+// Logos are public-facing branding (shown in the UI), unlike everything else
+// in storage/, which sits behind an access-controlled path.
+const SCHOOL_LOGO_STORAGE_PATH = __DIR__ . '/../../assets/logos';
+const SCHOOL_LOGO_PUBLIC_PATH = '/School/assets/logos';
 
 // Database
 const DB_HOST = '127.0.0.1';

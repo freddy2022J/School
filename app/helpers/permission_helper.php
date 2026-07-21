@@ -138,6 +138,11 @@ function build_sidebar_menu(mysqli $conn, int $userId): array
             'permission' => 'users.create',
         ],
         [
+            'label' => 'Schools',
+            'path' => '/School/modules/schools/index.php',
+            'permission' => 'schools.view',
+        ],
+        [
             'label' => 'Academic Years',
             'path' => '/School/modules/academic_years/index.php',
             'permission' => 'academic.view',

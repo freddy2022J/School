@@ -355,3 +355,59 @@ WHERE NOT EXISTS (
     SELECT 1 FROM role_permissions rp
     WHERE rp.role_id = r.id AND rp.permission_id = p.id
 );
+
+-- ============================================================
+-- Super Admin Module: School Management (registry, not live
+-- multi-tenant data isolation -- this install remains single-school;
+-- "schools" here is Super Admin's directory of schools on the platform)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS schools (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(190) NOT NULL,
+    code VARCHAR(30) NOT NULL,
+    registration_number VARCHAR(100) DEFAULT NULL,
+    school_level ENUM('primary','secondary','tvet','combined') NOT NULL,
+    ownership ENUM('private','public') NOT NULL,
+    province VARCHAR(100) NOT NULL,
+    district VARCHAR(100) NOT NULL,
+    sector VARCHAR(100) DEFAULT NULL,
+    cell VARCHAR(100) DEFAULT NULL,
+    village VARCHAR(100) DEFAULT NULL,
+    phone VARCHAR(20) DEFAULT NULL,
+    email VARCHAR(190) DEFAULT NULL,
+    website VARCHAR(190) DEFAULT NULL,
+    director_name VARCHAR(190) DEFAULT NULL,
+    dos_name VARCHAR(190) DEFAULT NULL,
+    accountant_name VARCHAR(190) DEFAULT NULL,
+    logo_path VARCHAR(255) DEFAULT NULL,
+    status ENUM('pending','active','suspended','expired') NOT NULL DEFAULT 'pending',
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_schools_code (code),
+    UNIQUE KEY uq_schools_registration_number (registration_number),
+    KEY idx_schools_name (name),
+    KEY idx_schools_status (status),
+    KEY idx_schools_deleted (is_deleted),
+    KEY idx_schools_level_ownership (school_level, ownership)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO permissions (module, code, name, description)
+SELECT 'schools', 'schools.view', 'View schools', 'View the platform schools registry'
+WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'schools.view');
+
+INSERT INTO permissions (module, code, name, description)
+SELECT 'schools', 'schools.manage', 'Manage schools', 'Create/edit schools, change status, delete/restore'
+WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'schools.manage');
+
+-- Super Admin only: schools are platform-owner territory, not a school-staff permission.
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN ('schools.view', 'schools.manage')
+WHERE r.code = 'super_admin'
+  AND NOT EXISTS (
+      SELECT 1 FROM role_permissions rp
+      WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );

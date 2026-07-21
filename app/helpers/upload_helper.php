@@ -3,18 +3,18 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/security_helper.php';
 
-function ensure_upload_storage_exists(): bool
+function ensure_upload_storage_exists(string $dir = UPLOAD_STORAGE_PATH): bool
 {
-    if (is_dir(UPLOAD_STORAGE_PATH)) {
+    if (is_dir($dir)) {
         return true;
     }
 
-    return mkdir(UPLOAD_STORAGE_PATH, 0750, true);
+    return mkdir($dir, 0750, true);
 }
 
-function secure_upload_file(array $file, array $allowedMimeTypes): array
+function secure_upload_file(array $file, array $allowedMimeTypes, string $destinationDir = UPLOAD_STORAGE_PATH): array
 {
-    if (!ensure_upload_storage_exists()) {
+    if (!ensure_upload_storage_exists($destinationDir)) {
         return ['success' => false, 'message' => 'Upload storage is not available.'];
     }
 
@@ -53,7 +53,7 @@ function secure_upload_file(array $file, array $allowedMimeTypes): array
 
     $extension = $extensionMap[$mimeType] ?? 'bin';
     $generatedName = random_token(16) . '.' . $extension;
-    $destination = rtrim(UPLOAD_STORAGE_PATH, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $generatedName;
+    $destination = rtrim($destinationDir, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $generatedName;
 
     if (!move_uploaded_file($tmpName, $destination)) {
         return ['success' => false, 'message' => 'Could not store uploaded file.'];
