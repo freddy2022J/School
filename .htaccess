@@ -1,0 +1,22 @@
+# Block direct web access to internal directories that must never be
+# served as-is: application code, credentials-adjacent config, the DB
+# dump, file logs, and the git metadata directory.
+<IfModule mod_authz_core.c>
+    <FilesMatch "\.(sql|log|md)$">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+<IfModule !mod_authz_core.c>
+    <FilesMatch "\.(sql|log|md)$">
+        Deny from all
+    </FilesMatch>
+</IfModule>
+
+RewriteEngine On
+RewriteRule ^app/ - [F,L]
+RewriteRule ^database/ - [F,L]
+RewriteRule ^logs/ - [F,L]
+RewriteRule ^\.git/ - [F,L]
+
+Options -Indexes
+ServerSignature Off

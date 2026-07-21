@@ -1,0 +1,154 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/../../app/config/config.php';
+
+$userId = require_authentication(false);
+require_permission($conn, $userId, 'academic.view', false);
+$canManage = user_has_permission($conn, $userId, 'academic.manage');
+
+$error = '';
+$message = '';
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    if (!$canManage) {
+        http_response_code(403);
+        exit('Access denied.');
+    }
+
+    if (!csrf_validate($_POST['csrf_token'] ?? null)) {
+        $error = 'Invalid request token. Please refresh and try again.';
+    } else {
+        $action = (string) ($_POST['action'] ?? '');
+
+        if ($action === 'create') {
+            $result = create_academic_year(
+                $conn,
+                $userId,
+                (string) ($_POST['name'] ?? ''),
+                (string) ($_POST['start_date'] ?? ''),
+                (string) ($_POST['end_date'] ?? '')
+            );
+            $message = (string) ($result['message'] ?? '');
+            if (empty($result['success'])) {
+                $error = $message;
+                $message = '';
+            }
+        } elseif ($action === 'set_current') {
+            $result = set_current_academic_year($conn, $userId, (int) ($_POST['year_id'] ?? 0));
+            if (empty($result['success'])) {
+                $error = (string) ($result['message'] ?? 'Unable to set current year.');
+            } else {
+                $message = (string) $result['message'];
+            }
+        } elseif ($action === 'delete') {
+            $result = delete_academic_year($conn, $userId, (int) ($_POST['year_id'] ?? 0));
+            if (empty($result['success'])) {
+                $error = (string) ($result['message'] ?? 'Unable to delete year.');
+            } else {
+                $message = (string) $result['message'];
+            }
+        }
+    }
+}
+
+$years = get_academic_years($conn);
+$csrf = csrf_token();
+$menuItems = build_sidebar_menu($conn, $userId);
+$pageTitle = 'Academic Years';
+require __DIR__ . '/../../app/includes/header.php';
+require __DIR__ . '/../../app/includes/navbar.php';
+?>
+<div class="flex min-h-screen">
+    <?php require __DIR__ . '/../../app/includes/sidebar.php'; ?>
+
+    <main class="flex-1 p-6">
+        <div class="flex items-center justify-between mb-4">
+            <h1 class="text-2xl font-bold text-slate-800">Academic Years</h1>
+            <a href="/School/dashboard.php" class="text-blue-700 hover:underline text-sm">Back to dashboard</a>
+        </div>
+
+        <?php require __DIR__ . '/../../app/includes/alerts.php'; ?>
+
+        <?php if ($canManage): ?>
+        <div class="bg-white shadow rounded-xl p-6 mb-6">
+            <h2 class="text-lg font-semibold text-slate-800 mb-4">Create Academic Year</h2>
+            <form method="post" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+                <input type="hidden" name="csrf_token" value="<?= h($csrf) ?>">
+                <input type="hidden" name="action" value="create">
+                <div>
+                    <label class="block text-sm font-medium text-slate-700">Name</label>
+                    <input name="name" required placeholder="2026" class="mt-1 w-full rounded-lg border-slate-300">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700">Start Date</label>
+                    <input type="date" name="start_date" required class="mt-1 w-full rounded-lg border-slate-300">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700">End Date</label>
+                    <input type="date" name="end_date" required class="mt-1 w-full rounded-lg border-slate-300">
+                </div>
+                <div>
+                    <button class="w-full bg-blue-800 hover:bg-blue-700 text-white rounded-lg py-2.5 font-medium">Create</button>
+                </div>
+            </form>
+        </div>
+        <?php endif; ?>
+
+        <div class="bg-white shadow rounded-xl overflow-hidden">
+            <table class="w-full text-sm">
+                <thead class="bg-slate-50 sticky top-0">
+                    <tr class="text-left text-slate-600">
+                        <th class="px-4 py-3">Name</th>
+                        <th class="px-4 py-3">Start</th>
+                        <th class="px-4 py-3">End</th>
+                        <th class="px-4 py-3">Status</th>
+                        <th class="px-4 py-3">Terms</th>
+                        <?php if ($canManage): ?><th class="px-4 py-3">Actions</th><?php endif; ?>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    <?php if (empty($years)): ?>
+                        <tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">No academic years yet.</td></tr>
+                    <?php endif; ?>
+                    <?php foreach ($years as $year): ?>
+                        <tr>
+                            <td class="px-4 py-3 font-medium text-slate-800"><?= h($year['name']) ?></td>
+                            <td class="px-4 py-3"><?= h($year['start_date']) ?></td>
+                            <td class="px-4 py-3"><?= h($year['end_date']) ?></td>
+                            <td class="px-4 py-3">
+                                <?php if ($year['is_current']): ?>
+                                    <span class="inline-block px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-xs font-medium">Current</span>
+                                <?php else: ?>
+                                    <span class="inline-block px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-xs font-medium">Inactive</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="px-4 py-3">
+                                <a class="text-blue-700 hover:underline" href="/School/modules/terms/index.php?year_id=<?= (int) $year['id'] ?>">Manage Terms</a>
+                            </td>
+                            <?php if ($canManage): ?>
+                            <td class="px-4 py-3 space-x-2 whitespace-nowrap">
+                                <?php if (!$year['is_current']): ?>
+                                <form method="post" class="inline">
+                                    <input type="hidden" name="csrf_token" value="<?= h($csrf) ?>">
+                                    <input type="hidden" name="action" value="set_current">
+                                    <input type="hidden" name="year_id" value="<?= (int) $year['id'] ?>">
+                                    <button class="text-xs text-blue-700 hover:underline">Set Current</button>
+                                </form>
+                                <?php endif; ?>
+                                <form method="post" class="inline" onsubmit="return confirm('Delete this academic year?');">
+                                    <input type="hidden" name="csrf_token" value="<?= h($csrf) ?>">
+                                    <input type="hidden" name="action" value="delete">
+                                    <input type="hidden" name="year_id" value="<?= (int) $year['id'] ?>">
+                                    <button class="text-xs text-red-600 hover:underline">Delete</button>
+                                </form>
+                            </td>
+                            <?php endif; ?>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </main>
+</div>
+<?php require __DIR__ . '/../../app/includes/footer.php'; ?>
