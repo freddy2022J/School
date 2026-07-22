@@ -16,8 +16,10 @@ require_permission($conn, $userId, 'schools.view', true);
 $filters = [
     'search' => (string) ($_GET['search'] ?? ''),
     'status' => (string) ($_GET['status'] ?? ''),
-    'school_level' => (string) ($_GET['school_level'] ?? ''),
+    'education_level' => (string) ($_GET['education_level'] ?? ''),
     'ownership' => (string) ($_GET['ownership'] ?? ''),
+    'school_type' => (string) ($_GET['school_type'] ?? ''),
+    'district' => (string) ($_GET['district'] ?? ''),
     'deleted' => (string) ($_GET['deleted'] ?? ''),
 ];
 $page = max(1, (int) ($_GET['page'] ?? 1));

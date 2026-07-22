@@ -547,3 +547,68 @@ UPDATE roles SET color = 'blue', priority = 80 WHERE code = 'dos';
 UPDATE roles SET color = 'teal', priority = 60 WHERE code = 'secretary';
 UPDATE roles SET color = 'amber', priority = 50 WHERE code = 'teacher';
 UPDATE roles SET color = 'green', priority = 20 WHERE code = 'parent';
+
+-- ============================================================
+-- School Management: School Profile enrichment
+-- (additive only -- school_level and ownership are kept and widened
+-- rather than renamed/narrowed, so this stays safe to re-run and never
+-- risks data loss on the existing schools table)
+-- ============================================================
+
+-- New, separate taxonomy from education_level/ownership (spec keeps all three distinct).
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS school_type ENUM('public','government_aided','private','faith_based','tvet','international') NOT NULL DEFAULT 'private' AFTER code;
+
+-- Superseded by education_level going forward but kept for backward
+-- compatibility (renaming a live enum column is riskier than adding a new one).
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS education_level ENUM('nursery','primary','o_level','a_level','tvet','mixed') NOT NULL DEFAULT 'primary' AFTER school_level;
+UPDATE schools SET education_level = CASE school_level
+    WHEN 'secondary' THEN 'o_level'
+    WHEN 'combined' THEN 'mixed'
+    WHEN 'tvet' THEN 'tvet'
+    ELSE 'primary'
+END;
+
+-- Widen ownership to the richer spec list; existing private/public rows stay valid.
+ALTER TABLE schools MODIFY COLUMN ownership ENUM('private','public','government','private_individual','church','ngo','organization') NOT NULL DEFAULT 'private';
+
+-- Add 'closed' (permanently ceased operating) alongside the existing statuses.
+ALTER TABLE schools MODIFY COLUMN status ENUM('pending','active','suspended','expired','closed') NOT NULL DEFAULT 'pending';
+
+-- General profile
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS short_name VARCHAR(50) DEFAULT NULL AFTER name;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS ministry_registration_number VARCHAR(100) DEFAULT NULL AFTER registration_number;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS tax_identification_number VARCHAR(50) DEFAULT NULL AFTER ministry_registration_number;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS motto VARCHAR(255) DEFAULT NULL AFTER tax_identification_number;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS vision TEXT DEFAULT NULL AFTER motto;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS mission TEXT DEFAULT NULL AFTER vision;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS description TEXT DEFAULT NULL AFTER mission;
+
+-- Regional / locale settings
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS language ENUM('english','kinyarwanda','french') NOT NULL DEFAULT 'english' AFTER description;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS currency VARCHAR(10) NOT NULL DEFAULT 'RWF' AFTER language;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS timezone VARCHAR(50) NOT NULL DEFAULT 'Africa/Kigali' AFTER currency;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS date_format VARCHAR(20) NOT NULL DEFAULT 'd/m/Y' AFTER timezone;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS time_format ENUM('12h','24h') NOT NULL DEFAULT '24h' AFTER date_format;
+
+-- Contact information (phone/email/website already existed as the "primary" set)
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS admissions_email VARCHAR(190) DEFAULT NULL AFTER website;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS finance_email VARCHAR(190) DEFAULT NULL AFTER admissions_email;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS support_email VARCHAR(190) DEFAULT NULL AFTER finance_email;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS phone2 VARCHAR(20) DEFAULT NULL AFTER support_email;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS whatsapp VARCHAR(20) DEFAULT NULL AFTER phone2;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS facebook VARCHAR(190) DEFAULT NULL AFTER whatsapp;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS instagram VARCHAR(190) DEFAULT NULL AFTER facebook;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS linkedin VARCHAR(190) DEFAULT NULL AFTER instagram;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS twitter_x VARCHAR(190) DEFAULT NULL AFTER linkedin;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS youtube VARCHAR(190) DEFAULT NULL AFTER twitter_x;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS emergency_contact VARCHAR(190) DEFAULT NULL AFTER youtube;
+
+-- Address (province/district/sector/cell/village already existed)
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS country VARCHAR(100) NOT NULL DEFAULT 'Rwanda' AFTER emergency_contact;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS postal_address VARCHAR(100) DEFAULT NULL AFTER village;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS street VARCHAR(190) DEFAULT NULL AFTER postal_address;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS building_name VARCHAR(100) DEFAULT NULL AFTER street;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS campus_name VARCHAR(100) DEFAULT NULL AFTER building_name;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS latitude DECIMAL(10,7) DEFAULT NULL AFTER campus_name;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS longitude DECIMAL(10,7) DEFAULT NULL AFTER latitude;
+ALTER TABLE schools ADD COLUMN IF NOT EXISTS google_maps_link VARCHAR(255) DEFAULT NULL AFTER longitude;
