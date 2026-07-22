@@ -39,6 +39,12 @@ const SCHOOL_LOGO_PUBLIC_PATH = '/School/assets/logos';
 // access-controlled path under storage/ instead -- do not reuse this one.
 const USER_PHOTO_STORAGE_PATH = __DIR__ . '/../../assets/photos';
 const USER_PHOTO_PUBLIC_PATH = '/School/assets/photos';
+// Student photos and documents are privacy-sensitive (minors' records), so
+// unlike staff photos/school logos they live under storage/ (Apache-denied,
+// .htaccess) and are only ever served through a permission-gated PHP
+// endpoint that streams the bytes -- never a public path in an <img src>.
+const STUDENT_PHOTO_STORAGE_PATH = __DIR__ . '/../../storage/student_photos';
+const STUDENT_DOCUMENT_STORAGE_PATH = __DIR__ . '/../../storage/documents';
 
 // Database
 const DB_HOST = '127.0.0.1';

@@ -732,3 +732,324 @@ WHERE r.code = 'super_admin'
   );
 
 UPDATE permissions SET is_system = 1 WHERE code IN ('departments.view', 'departments.manage');
+
+-- ============================================================
+-- Student Management Phase 6a: Admission -> Registration -> Profile -> Parents
+-- (single-school install, no school_id -- same call as every table so far.
+-- Scope: the core lifecycle backbone. Deliberately NOT included here:
+-- student_medical_records, student_previous_schools (folded into
+-- student_admissions as embedded columns, same reasoning as staff_profiles'
+-- embedded address/emergency contact), student_history/student_activity_logs
+-- (reuse audit_logs, the same rule applied to every other module),
+-- student_transfers/student_promotions/student_graduations/student_archive
+-- (status column covers archive; the dedicated workflows are a future phase).
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS classes (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(50) NOT NULL,
+    education_level ENUM('nursery','primary','o_level','a_level','tvet','mixed') NOT NULL DEFAULT 'primary',
+    capacity INT UNSIGNED DEFAULT NULL,
+    display_order INT NOT NULL DEFAULT 0,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_classes_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS class_streams (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    class_id INT UNSIGNED NOT NULL,
+    name VARCHAR(50) NOT NULL,
+    capacity INT UNSIGNED DEFAULT NULL,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_class_streams (class_id, name),
+    CONSTRAINT fk_class_streams_class FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS student_admissions (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    admission_number VARCHAR(30) NOT NULL,
+    first_name VARCHAR(100) NOT NULL,
+    middle_name VARCHAR(100) DEFAULT NULL,
+    last_name VARCHAR(100) NOT NULL,
+    gender ENUM('male','female','other') NOT NULL,
+    date_of_birth DATE NOT NULL,
+    birth_certificate_number VARCHAR(50) DEFAULT NULL,
+    nationality VARCHAR(100) DEFAULT 'Rwandan',
+    religion VARCHAR(100) DEFAULT NULL,
+    photo_path VARCHAR(255) DEFAULT NULL,
+    national_id VARCHAR(50) DEFAULT NULL,
+    previous_school_name VARCHAR(190) DEFAULT NULL,
+    previous_last_class VARCHAR(50) DEFAULT NULL,
+    previous_year_completed SMALLINT UNSIGNED DEFAULT NULL,
+    previous_academic_performance VARCHAR(100) DEFAULT NULL,
+    previous_reason_for_leaving VARCHAR(255) DEFAULT NULL,
+    father_name VARCHAR(190) DEFAULT NULL,
+    mother_name VARCHAR(190) DEFAULT NULL,
+    guardian_name VARCHAR(190) DEFAULT NULL,
+    guardian_relationship VARCHAR(50) DEFAULT NULL,
+    parent_phone VARCHAR(20) DEFAULT NULL,
+    parent_email VARCHAR(190) DEFAULT NULL,
+    parent_address VARCHAR(255) DEFAULT NULL,
+    parent_occupation VARCHAR(100) DEFAULT NULL,
+    admission_date DATE NOT NULL,
+    academic_year_id INT UNSIGNED DEFAULT NULL,
+    class_applying_id INT UNSIGNED DEFAULT NULL,
+    education_level ENUM('nursery','primary','o_level','a_level','tvet','mixed') DEFAULT NULL,
+    previous_results VARCHAR(255) DEFAULT NULL,
+    admission_status ENUM('pending','approved','rejected','waiting_list') NOT NULL DEFAULT 'pending',
+    reviewed_by BIGINT UNSIGNED DEFAULT NULL,
+    reviewed_at TIMESTAMP NULL DEFAULT NULL,
+    review_notes VARCHAR(500) DEFAULT NULL,
+    converted_student_id INT UNSIGNED DEFAULT NULL,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_admissions_number (admission_number),
+    KEY idx_admissions_status (admission_status),
+    KEY idx_admissions_name (last_name, first_name, date_of_birth),
+    CONSTRAINT fk_admissions_year FOREIGN KEY (academic_year_id) REFERENCES academic_years(id) ON DELETE SET NULL ON UPDATE RESTRICT,
+    CONSTRAINT fk_admissions_class FOREIGN KEY (class_applying_id) REFERENCES classes(id) ON DELETE SET NULL ON UPDATE RESTRICT,
+    CONSTRAINT fk_admissions_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT,
+    CONSTRAINT fk_admissions_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS students (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    admission_id INT UNSIGNED DEFAULT NULL,
+    student_code VARCHAR(30) NOT NULL,
+    admission_number VARCHAR(30) DEFAULT NULL,
+    first_name VARCHAR(100) NOT NULL,
+    middle_name VARCHAR(100) DEFAULT NULL,
+    last_name VARCHAR(100) NOT NULL,
+    gender ENUM('male','female','other') NOT NULL,
+    date_of_birth DATE NOT NULL,
+    birth_certificate_number VARCHAR(50) DEFAULT NULL,
+    national_id VARCHAR(50) DEFAULT NULL,
+    nationality VARCHAR(100) DEFAULT 'Rwandan',
+    religion VARCHAR(100) DEFAULT NULL,
+    photo_path VARCHAR(255) DEFAULT NULL,
+    country VARCHAR(100) DEFAULT 'Rwanda',
+    province VARCHAR(100) DEFAULT NULL,
+    district VARCHAR(100) DEFAULT NULL,
+    sector VARCHAR(100) DEFAULT NULL,
+    cell VARCHAR(100) DEFAULT NULL,
+    village VARCHAR(100) DEFAULT NULL,
+    street VARCHAR(190) DEFAULT NULL,
+    emergency_contact_name VARCHAR(190) DEFAULT NULL,
+    emergency_contact_relationship VARCHAR(50) DEFAULT NULL,
+    emergency_contact_phone VARCHAR(20) DEFAULT NULL,
+    emergency_contact_email VARCHAR(190) DEFAULT NULL,
+    boarding_status ENUM('day','boarding') NOT NULL DEFAULT 'day',
+    scholarship_status ENUM('none','partial','full') NOT NULL DEFAULT 'none',
+    fee_category VARCHAR(50) DEFAULT NULL,
+    status ENUM('active','transferred','graduated','withdrawn','archived') NOT NULL DEFAULT 'active',
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_students_code (student_code),
+    KEY idx_students_status (status),
+    KEY idx_students_name (last_name, first_name),
+    CONSTRAINT fk_students_admission FOREIGN KEY (admission_id) REFERENCES student_admissions(id) ON DELETE SET NULL ON UPDATE RESTRICT,
+    CONSTRAINT fk_students_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE student_admissions ADD CONSTRAINT fk_admissions_converted_student
+    FOREIGN KEY (converted_student_id) REFERENCES students(id) ON DELETE SET NULL ON UPDATE RESTRICT;
+
+CREATE TABLE IF NOT EXISTS student_enrollments (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    student_id INT UNSIGNED NOT NULL,
+    academic_year_id INT UNSIGNED NOT NULL,
+    class_id INT UNSIGNED NOT NULL,
+    stream_id INT UNSIGNED DEFAULT NULL,
+    enrollment_date DATE DEFAULT NULL,
+    status ENUM('active','promoted','repeated','transferred','withdrawn') NOT NULL DEFAULT 'active',
+    is_current TINYINT(1) NOT NULL DEFAULT 1,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_enrollments_student (student_id, is_current),
+    KEY idx_enrollments_class (class_id, stream_id),
+    CONSTRAINT fk_enrollments_student FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_enrollments_year FOREIGN KEY (academic_year_id) REFERENCES academic_years(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_enrollments_class FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_enrollments_stream FOREIGN KEY (stream_id) REFERENCES class_streams(id) ON DELETE SET NULL ON UPDATE RESTRICT,
+    CONSTRAINT fk_enrollments_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS parents (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    full_name VARCHAR(190) NOT NULL,
+    phone VARCHAR(20) DEFAULT NULL,
+    email VARCHAR(190) DEFAULT NULL,
+    national_id VARCHAR(50) DEFAULT NULL,
+    address VARCHAR(255) DEFAULT NULL,
+    occupation VARCHAR(100) DEFAULT NULL,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_parents_name (full_name),
+    KEY idx_parents_phone (phone),
+    CONSTRAINT fk_parents_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS student_parent_relationships (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    student_id INT UNSIGNED NOT NULL,
+    parent_id INT UNSIGNED NOT NULL,
+    relationship_type ENUM('father','mother','guardian','sponsor','relative') NOT NULL,
+    is_primary_contact TINYINT(1) NOT NULL DEFAULT 0,
+    is_emergency_contact TINYINT(1) NOT NULL DEFAULT 0,
+    receive_notifications TINYINT(1) NOT NULL DEFAULT 1,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_student_parent (student_id, parent_id),
+    KEY idx_rel_parent (parent_id),
+    CONSTRAINT fk_rel_student FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_rel_parent FOREIGN KEY (parent_id) REFERENCES parents(id) ON DELETE CASCADE ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS student_documents (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    student_id INT UNSIGNED NOT NULL,
+    document_type ENUM('birth_certificate','report_card','passport_photo','medical_certificate','national_id','transfer_letter','certificate','other') NOT NULL,
+    file_path VARCHAR(255) NOT NULL,
+    original_name VARCHAR(255) DEFAULT NULL,
+    notes VARCHAR(255) DEFAULT NULL,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    uploaded_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_documents_student (student_id, document_type),
+    CONSTRAINT fk_documents_student FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_documents_uploader FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Permissions: Students group (id=7) and Parents group (id=8) were already
+-- seeded in permission_groups from the original foundational schema; Classes
+-- rides on the existing Academic group (id=6) rather than a new one.
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'classes', g.id, 'classes.view', 'View classes', 'View classes and streams'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'classes.view');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'classes', g.id, 'classes.manage', 'Manage classes', 'Create/edit/delete classes and streams'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'classes.manage');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'students', g.id, 'students.view', 'View students', 'View the student directory and profiles'
+FROM permission_groups g WHERE g.code = 'students'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'students.view');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'students', g.id, 'students.create', 'Create students', 'Create student records directly'
+FROM permission_groups g WHERE g.code = 'students'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'students.create');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'students', g.id, 'students.edit', 'Edit students', 'Edit student profiles'
+FROM permission_groups g WHERE g.code = 'students'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'students.edit');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'students', g.id, 'students.delete', 'Archive students', 'Archive/restore student records'
+FROM permission_groups g WHERE g.code = 'students'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'students.delete');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'students', g.id, 'students.admit', 'Admit students', 'Create and edit admission applications'
+FROM permission_groups g WHERE g.code = 'students'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'students.admit');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'students', g.id, 'students.approve_admission', 'Approve admissions', 'Approve, reject or waitlist admissions'
+FROM permission_groups g WHERE g.code = 'students'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'students.approve_admission');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'students', g.id, 'students.register', 'Register students', 'Convert an approved admission into an active student'
+FROM permission_groups g WHERE g.code = 'students'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'students.register');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'students', g.id, 'students.documents.manage', 'Manage student documents', 'Upload, download and archive student documents'
+FROM permission_groups g WHERE g.code = 'students'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'students.documents.manage');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'students', g.id, 'students.parent.manage', 'Manage parent links', 'Link and unlink parents/guardians to students'
+FROM permission_groups g WHERE g.code = 'students'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'students.parent.manage');
+
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'classes.view', 'classes.manage', 'students.view', 'students.create', 'students.edit',
+    'students.delete', 'students.admit', 'students.approve_admission', 'students.register',
+    'students.documents.manage', 'students.parent.manage'
+)
+WHERE r.code = 'super_admin'
+  AND NOT EXISTS (
+      SELECT 1 FROM role_permissions rp
+      WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+-- Sensible defaults for existing roles, matching the spec's stated access
+-- rules where the role already exists in this system. Deliberately NOT
+-- granted: teacher (spec wants "assigned students" only -- no class-teacher
+-- assignment concept exists yet, so granting broad students.view would be a
+-- bigger scope expansion than a sidebar default should quietly make) and
+-- parent (spec wants "linked children only" -- no parent-user-account
+-- linkage exists yet, so granting students.view would let a parent see every
+-- student). Both are left for the phase that builds real scoping.
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'classes.view', 'students.view', 'students.admit', 'students.register',
+    'students.documents.manage', 'students.parent.manage'
+)
+WHERE r.code = 'secretary'
+  AND NOT EXISTS (
+      SELECT 1 FROM role_permissions rp
+      WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN ('classes.view', 'classes.manage', 'students.view', 'students.edit')
+WHERE r.code = 'dos'
+  AND NOT EXISTS (
+      SELECT 1 FROM role_permissions rp
+      WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN ('students.view', 'students.approve_admission')
+WHERE r.code = 'director'
+  AND NOT EXISTS (
+      SELECT 1 FROM role_permissions rp
+      WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+UPDATE permissions SET is_system = 1 WHERE code IN (
+    'classes.view', 'classes.manage', 'students.view', 'students.create', 'students.edit',
+    'students.delete', 'students.admit', 'students.approve_admission', 'students.register',
+    'students.documents.manage', 'students.parent.manage'
+);

@@ -164,6 +164,26 @@ function build_sidebar_menu(mysqli $conn, int $userId): array
             'permission' => 'academic.view',
         ],
         [
+            'label' => 'Classes',
+            'path' => '/School/modules/classes/index.php',
+            'permission' => 'classes.view',
+        ],
+        [
+            'label' => 'Admissions',
+            'path' => '/School/modules/admissions/index.php',
+            'permission' => 'students.admit',
+        ],
+        [
+            'label' => 'Students',
+            'path' => '/School/modules/students/index.php',
+            'permission' => 'students.view',
+        ],
+        [
+            'label' => 'Parents',
+            'path' => '/School/modules/parents/index.php',
+            'permission' => 'students.parent.manage',
+        ],
+        [
             'label' => 'My Profile',
             'path' => '/School/modules/profile/index.php',
             'permission' => 'profile.manage',
