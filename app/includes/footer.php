@@ -36,6 +36,16 @@
     if (backdrop) {
         backdrop.addEventListener('click', closeSidebar);
     }
+
+    var collapseToggle = document.getElementById('sidebarCollapseToggle');
+    if (collapseToggle) {
+        collapseToggle.addEventListener('click', function () {
+            var collapsed = sidebar.classList.toggle('is-collapsed');
+            try {
+                localStorage.setItem('sidebarCollapsed', collapsed ? '1' : '0');
+            } catch (e) {}
+        });
+    }
 })();
 </script>
 </body>

@@ -6,7 +6,14 @@ require_once __DIR__ . '/../../app/config/config.php';
 $userId = require_authentication(false);
 require_permission($conn, $userId, 'dashboard.view', false);
 $menuItems = build_sidebar_menu($conn, $userId);
-$quickLinks = array_values(array_filter($menuItems, fn ($item) => $item['label'] !== 'Dashboard'));
+$quickLinks = [];
+foreach ($menuItems as $menuGroup) {
+    foreach ($menuGroup['items'] as $menuItem) {
+        if ($menuItem['label'] !== 'Dashboard') {
+            $quickLinks[] = $menuItem;
+        }
+    }
+}
 
 $currentUser = get_current_user_basic($conn, $userId);
 $roleName = get_user_role_name($conn, $userId);

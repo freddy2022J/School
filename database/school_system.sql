@@ -1539,3 +1539,17 @@ UPDATE permissions SET is_system = 1 WHERE code IN (
     'timetable.conflicts.resolve', 'timetable.manual_adjust', 'timetable.teacher.view', 'timetable.class.view',
     'timetable.department.view', 'timetable.school.view'
 );
+
+-- ============================================================
+-- Fix: dashboard.view was only ever granted to super_admin. Every other
+-- role (dos, secretary, teacher, parent, director, transport_manager,
+-- senior_teacher) has been unable to reach the dashboard landing page since
+-- it was first created -- caught while verifying the sidebar redesign
+-- against the teacher role. Every real staff/user role needs a landing page.
+-- ============================================================
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code = 'dashboard.view'
+WHERE r.code != 'super_admin'
+  AND NOT EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);

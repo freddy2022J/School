@@ -127,90 +127,60 @@ function user_has_permission(mysqli $conn, int $userId, string $permissionCode):
 
 function build_sidebar_menu(mysqli $conn, int $userId): array
 {
-    $items = [
+    $groups = [
         [
-            'label' => 'Dashboard',
-            'path' => '/School/dashboard.php',
-            'permission' => 'dashboard.view',
+            'label' => null,
+            'items' => [
+                ['label' => 'Dashboard', 'path' => '/School/dashboard.php', 'permission' => 'dashboard.view'],
+            ],
         ],
         [
-            'label' => 'Schools',
-            'path' => '/School/modules/schools/index.php',
-            'permission' => 'schools.view',
+            'label' => 'Admissions & Students',
+            'items' => [
+                ['label' => 'Admissions', 'path' => '/School/modules/admissions/index.php', 'permission' => 'students.admit'],
+                ['label' => 'Students', 'path' => '/School/modules/students/index.php', 'permission' => 'students.view'],
+                ['label' => 'Parents', 'path' => '/School/modules/parents/index.php', 'permission' => 'students.parent.manage'],
+            ],
         ],
         [
-            'label' => 'Users',
-            'path' => '/School/modules/users/index.php',
-            'permission' => 'users.view',
+            'label' => 'Academics',
+            'items' => [
+                ['label' => 'Academic Years', 'path' => '/School/modules/academic_years/index.php', 'permission' => 'academic.view'],
+                ['label' => 'Classes', 'path' => '/School/modules/classes/index.php', 'permission' => 'classes.view'],
+                ['label' => 'Subjects', 'path' => '/School/modules/subjects/index.php', 'permission' => 'subjects.view'],
+                ['label' => 'Academic Structure', 'path' => '/School/modules/academic_structure/dashboard.php', 'permission' => 'allocation_reports.view'],
+                ['label' => 'Timetables', 'path' => '/School/modules/timetables/index.php', 'permission' => 'timetable.view'],
+            ],
         ],
         [
-            'label' => 'Departments',
-            'path' => '/School/modules/departments/index.php',
-            'permission' => 'departments.view',
+            'label' => 'Staff & Access',
+            'items' => [
+                ['label' => 'Users', 'path' => '/School/modules/users/index.php', 'permission' => 'users.view'],
+                ['label' => 'Departments', 'path' => '/School/modules/departments/index.php', 'permission' => 'departments.view'],
+                ['label' => 'Roles', 'path' => '/School/modules/roles/index.php', 'permission' => 'roles.view'],
+                ['label' => 'Permissions', 'path' => '/School/modules/permissions/index.php', 'permission' => 'permissions.view'],
+            ],
         ],
         [
-            'label' => 'Roles',
-            'path' => '/School/modules/roles/index.php',
-            'permission' => 'roles.view',
-        ],
-        [
-            'label' => 'Permissions',
-            'path' => '/School/modules/permissions/index.php',
-            'permission' => 'permissions.view',
-        ],
-        [
-            'label' => 'Academic Years',
-            'path' => '/School/modules/academic_years/index.php',
-            'permission' => 'academic.view',
-        ],
-        [
-            'label' => 'Classes',
-            'path' => '/School/modules/classes/index.php',
-            'permission' => 'classes.view',
-        ],
-        [
-            'label' => 'Subjects',
-            'path' => '/School/modules/subjects/index.php',
-            'permission' => 'subjects.view',
-        ],
-        [
-            'label' => 'Academic Structure',
-            'path' => '/School/modules/academic_structure/dashboard.php',
-            'permission' => 'allocation_reports.view',
-        ],
-        [
-            'label' => 'Timetables',
-            'path' => '/School/modules/timetables/index.php',
-            'permission' => 'timetable.view',
-        ],
-        [
-            'label' => 'Admissions',
-            'path' => '/School/modules/admissions/index.php',
-            'permission' => 'students.admit',
-        ],
-        [
-            'label' => 'Students',
-            'path' => '/School/modules/students/index.php',
-            'permission' => 'students.view',
-        ],
-        [
-            'label' => 'Parents',
-            'path' => '/School/modules/parents/index.php',
-            'permission' => 'students.parent.manage',
-        ],
-        [
-            'label' => 'My Profile',
-            'path' => '/School/modules/profile/index.php',
-            'permission' => 'profile.manage',
+            'label' => 'Administration',
+            'items' => [
+                ['label' => 'Schools', 'path' => '/School/modules/schools/index.php', 'permission' => 'schools.view'],
+            ],
         ],
     ];
 
-    $allowed = [];
-    foreach ($items as $item) {
-        if (user_has_permission($conn, $userId, $item['permission'])) {
-            $allowed[] = $item;
+    $allowedGroups = [];
+    foreach ($groups as $group) {
+        $allowedItems = [];
+        foreach ($group['items'] as $item) {
+            if (user_has_permission($conn, $userId, $item['permission'])) {
+                $allowedItems[] = $item;
+            }
+        }
+        if (!empty($allowedItems)) {
+            $allowedGroups[] = ['label' => $group['label'], 'items' => $allowedItems];
         }
     }
 
-    return $allowed;
+    return $allowedGroups;
 }
