@@ -17,6 +17,7 @@ $filters = [
     'search' => (string) ($_GET['search'] ?? ''),
     'role_id' => (string) ($_GET['role_id'] ?? ''),
     'status' => (string) ($_GET['status'] ?? ''),
+    'department_id' => (string) ($_GET['department_id'] ?? ''),
 ];
 $page = max(1, (int) ($_GET['page'] ?? 1));
 $perPage = (int) ($_GET['per_page'] ?? 20);

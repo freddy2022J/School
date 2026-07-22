@@ -144,6 +144,11 @@ function build_sidebar_menu(mysqli $conn, int $userId): array
             'permission' => 'users.view',
         ],
         [
+            'label' => 'Departments',
+            'path' => '/School/modules/departments/index.php',
+            'permission' => 'departments.view',
+        ],
+        [
             'label' => 'Roles',
             'path' => '/School/modules/roles/index.php',
             'permission' => 'roles.view',

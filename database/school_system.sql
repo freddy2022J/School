@@ -612,3 +612,123 @@ ALTER TABLE schools ADD COLUMN IF NOT EXISTS campus_name VARCHAR(100) DEFAULT NU
 ALTER TABLE schools ADD COLUMN IF NOT EXISTS latitude DECIMAL(10,7) DEFAULT NULL AFTER campus_name;
 ALTER TABLE schools ADD COLUMN IF NOT EXISTS longitude DECIMAL(10,7) DEFAULT NULL AFTER latitude;
 ALTER TABLE schools ADD COLUMN IF NOT EXISTS google_maps_link VARCHAR(255) DEFAULT NULL AFTER longitude;
+
+-- ============================================================
+-- User Management: Departments + Staff Profile + Employment History
+-- (single-school install, confirmed -- users/departments are not
+-- school-scoped; address + emergency contact are embedded directly on
+-- staff_profiles rather than normalized into their own tables, the same
+-- pragmatic call already made for the schools table's own address fields)
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS departments (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    code VARCHAR(30) NOT NULL,
+    head_user_id BIGINT UNSIGNED DEFAULT NULL,
+    description VARCHAR(255) DEFAULT NULL,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_departments_code (code),
+    KEY idx_departments_head (head_user_id),
+    CONSTRAINT fk_departments_head FOREIGN KEY (head_user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Profile photo lives directly on users (like schools.logo_path) rather than
+-- a separate user_profile_photos table -- it's 1:1 current-state data, and
+-- this mirrors an already-proven pattern instead of adding a table for it.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_path VARCHAR(255) DEFAULT NULL AFTER phone;
+
+CREATE TABLE IF NOT EXISTS staff_profiles (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    employee_id VARCHAR(30) DEFAULT NULL,
+    first_name VARCHAR(100) DEFAULT NULL,
+    middle_name VARCHAR(100) DEFAULT NULL,
+    last_name VARCHAR(100) DEFAULT NULL,
+    gender ENUM('male','female','other') DEFAULT NULL,
+    date_of_birth DATE DEFAULT NULL,
+    nationality VARCHAR(100) DEFAULT NULL,
+    national_id_or_passport VARCHAR(50) DEFAULT NULL,
+    department_id INT UNSIGNED DEFAULT NULL,
+    -- Address (embedded, see note above)
+    country VARCHAR(100) DEFAULT 'Rwanda',
+    province VARCHAR(100) DEFAULT NULL,
+    district VARCHAR(100) DEFAULT NULL,
+    sector VARCHAR(100) DEFAULT NULL,
+    cell VARCHAR(100) DEFAULT NULL,
+    village VARCHAR(100) DEFAULT NULL,
+    street VARCHAR(190) DEFAULT NULL,
+    postal_address VARCHAR(100) DEFAULT NULL,
+    -- Emergency contact (embedded, see note above)
+    emergency_contact_name VARCHAR(190) DEFAULT NULL,
+    emergency_contact_relationship VARCHAR(50) DEFAULT NULL,
+    emergency_contact_phone VARCHAR(20) DEFAULT NULL,
+    emergency_contact_email VARCHAR(190) DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_staff_profiles_user (user_id),
+    UNIQUE KEY uq_staff_profiles_employee_id (employee_id),
+    KEY idx_staff_profiles_department (department_id),
+    CONSTRAINT fk_staff_profiles_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_staff_profiles_department FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Multiple rows per user supported (employment history); is_current marks
+-- the active record. Enforcing "only one current" happens in the service
+-- layer (clear the flag on others in the same transaction), the same
+-- pattern already used for academic_years/terms "only one current".
+CREATE TABLE IF NOT EXISTS staff_employment (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    employment_type ENUM('permanent','contract','part_time','intern','volunteer') NOT NULL DEFAULT 'permanent',
+    position VARCHAR(150) DEFAULT NULL,
+    department_id INT UNSIGNED DEFAULT NULL,
+    supervisor_user_id BIGINT UNSIGNED DEFAULT NULL,
+    joining_date DATE DEFAULT NULL,
+    confirmation_date DATE DEFAULT NULL,
+    contract_start DATE DEFAULT NULL,
+    contract_end DATE DEFAULT NULL,
+    salary_grade VARCHAR(50) DEFAULT NULL,
+    working_hours VARCHAR(100) DEFAULT NULL,
+    office VARCHAR(100) DEFAULT NULL,
+    status ENUM('active','ended','on_leave') NOT NULL DEFAULT 'active',
+    notes TEXT DEFAULT NULL,
+    is_current TINYINT(1) NOT NULL DEFAULT 1,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_staff_employment_user (user_id),
+    KEY idx_staff_employment_department (department_id),
+    KEY idx_staff_employment_current (user_id, is_current),
+    CONSTRAINT fk_staff_employment_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_staff_employment_department FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE SET NULL ON UPDATE RESTRICT,
+    CONSTRAINT fk_staff_employment_supervisor FOREIGN KEY (supervisor_user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO permission_groups (name, code, color, display_order)
+SELECT 'Departments', 'departments', 'teal', 27
+WHERE NOT EXISTS (SELECT 1 FROM permission_groups WHERE code = 'departments');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'departments', g.id, 'departments.view', 'View departments', 'View the department list'
+FROM permission_groups g WHERE g.code = 'departments'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'departments.view');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'departments', g.id, 'departments.manage', 'Manage departments', 'Create/edit/delete departments'
+FROM permission_groups g WHERE g.code = 'departments'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'departments.manage');
+
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN ('departments.view', 'departments.manage')
+WHERE r.code = 'super_admin'
+  AND NOT EXISTS (
+      SELECT 1 FROM role_permissions rp
+      WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+UPDATE permissions SET is_system = 1 WHERE code IN ('departments.view', 'departments.manage');

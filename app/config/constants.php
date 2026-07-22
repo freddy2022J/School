@@ -33,6 +33,12 @@ const UPLOAD_STORAGE_PATH = __DIR__ . '/../../storage/documents';
 // in storage/, which sits behind an access-controlled path.
 const SCHOOL_LOGO_STORAGE_PATH = __DIR__ . '/../../assets/logos';
 const SCHOOL_LOGO_PUBLIC_PATH = '/School/assets/logos';
+// Staff/admin profile photos, same public-facing reasoning as school logos
+// (shown as avatars throughout the UI). Student photos are more privacy
+// sensitive and, when that module is built, should get their own
+// access-controlled path under storage/ instead -- do not reuse this one.
+const USER_PHOTO_STORAGE_PATH = __DIR__ . '/../../assets/photos';
+const USER_PHOTO_PUBLIC_PATH = '/School/assets/photos';
 
 // Database
 const DB_HOST = '127.0.0.1';
