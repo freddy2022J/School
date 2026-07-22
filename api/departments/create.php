@@ -19,8 +19,7 @@ if (empty($input)) {
     $input = $_POST;
 }
 
-$headUserId = (int) ($input['head_user_id'] ?? 0) ?: null;
-$result = create_department($conn, $userId, (string) ($input['name'] ?? ''), (string) ($input['description'] ?? ''), $headUserId);
+$result = create_department($conn, $userId, $input);
 
 if (empty($result['success'])) {
     $status = !empty($result['errors']) ? 422 : 400;

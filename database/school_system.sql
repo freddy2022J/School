@@ -859,8 +859,15 @@ CREATE TABLE IF NOT EXISTS students (
     CONSTRAINT fk_students_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-ALTER TABLE student_admissions ADD CONSTRAINT fk_admissions_converted_student
-    FOREIGN KEY (converted_student_id) REFERENCES students(id) ON DELETE SET NULL ON UPDATE RESTRICT;
+-- Guarded for idempotent re-runs: MariaDB has no ADD CONSTRAINT IF NOT EXISTS.
+SET @fk_exists = (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'student_admissions' AND CONSTRAINT_NAME = 'fk_admissions_converted_student');
+SET @sql = IF(@fk_exists = 0,
+    'ALTER TABLE student_admissions ADD CONSTRAINT fk_admissions_converted_student FOREIGN KEY (converted_student_id) REFERENCES students(id) ON DELETE SET NULL ON UPDATE RESTRICT',
+    'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 CREATE TABLE IF NOT EXISTS student_enrollments (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -1052,4 +1059,273 @@ UPDATE permissions SET is_system = 1 WHERE code IN (
     'classes.view', 'classes.manage', 'students.view', 'students.create', 'students.edit',
     'students.delete', 'students.admit', 'students.approve_admission', 'students.register',
     'students.documents.manage', 'students.parent.manage'
+);
+
+-- ============================================================
+-- Academic Structure Phase 7: Departments/Classes extended,
+-- Subjects, Class-Subject curriculum assignment, Teacher Allocation, HOD,
+-- Class Teacher. No school_id (single-school), per earlier direction.
+--
+-- Deliberately NOT built here: academic_levels (EDUCATION_LEVELS constant
+-- already serves this, established since Phase 4 and reused in Phase 6 --
+-- a parallel table would fragment education-level modeling into two
+-- systems), subject_groups/A-Level combinations (a real feature, but one
+-- that intersects student registration -- picking a combination -- and
+-- deserves its own focused turn), subject_levels junction (subjects keep a
+-- single education_level column, same simplification classes already use),
+-- class_history/allocation_history/academic_logs (reuse audit_logs, the
+-- rule applied to every module so far), teacher_workloads as a stored
+-- table (computed on the fly from class_subjects, same reasoning as every
+-- other *_count column in this codebase -- a cached table would just drift).
+-- ============================================================
+
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS short_name VARCHAR(20) DEFAULT NULL AFTER name;
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS color VARCHAR(20) DEFAULT 'slate' AFTER short_name;
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS icon VARCHAR(50) DEFAULT NULL AFTER color;
+ALTER TABLE departments ADD COLUMN IF NOT EXISTS department_type ENUM('academic','administrative','technical','support') NOT NULL DEFAULT 'academic' AFTER icon;
+
+CREATE TABLE IF NOT EXISTS department_heads (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    department_id INT UNSIGNED NOT NULL,
+    user_id BIGINT UNSIGNED NOT NULL,
+    qualification VARCHAR(190) DEFAULT NULL,
+    experience_years SMALLINT UNSIGNED DEFAULT NULL,
+    appointment_date DATE DEFAULT NULL,
+    end_date DATE DEFAULT NULL,
+    is_current TINYINT(1) NOT NULL DEFAULT 1,
+    status ENUM('active','ended') NOT NULL DEFAULT 'active',
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_dept_heads_department (department_id, is_current),
+    KEY idx_dept_heads_user (user_id),
+    CONSTRAINT fk_dept_heads_department FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_dept_heads_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE classes ADD COLUMN IF NOT EXISTS class_code VARCHAR(30) DEFAULT NULL AFTER name;
+ALTER TABLE classes ADD COLUMN IF NOT EXISTS department_id INT UNSIGNED DEFAULT NULL AFTER education_level;
+ALTER TABLE classes ADD COLUMN IF NOT EXISTS default_classroom VARCHAR(100) DEFAULT NULL AFTER capacity;
+
+-- MariaDB has no ADD CONSTRAINT IF NOT EXISTS; guard with the information_schema instead.
+SET @fk_exists = (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'classes' AND CONSTRAINT_NAME = 'fk_classes_department');
+SET @sql = IF(@fk_exists = 0,
+    'ALTER TABLE classes ADD CONSTRAINT fk_classes_department FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE SET NULL ON UPDATE RESTRICT',
+    'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @uq_exists = (SELECT COUNT(*) FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'classes' AND INDEX_NAME = 'uq_classes_code');
+SET @sql = IF(@uq_exists = 0,
+    'ALTER TABLE classes ADD UNIQUE KEY uq_classes_code (class_code)',
+    'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+CREATE TABLE IF NOT EXISTS class_teachers (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    class_id INT UNSIGNED NOT NULL,
+    stream_id INT UNSIGNED DEFAULT NULL,
+    academic_year_id INT UNSIGNED NOT NULL,
+    user_id BIGINT UNSIGNED NOT NULL,
+    appointment_date DATE DEFAULT NULL,
+    end_date DATE DEFAULT NULL,
+    is_current TINYINT(1) NOT NULL DEFAULT 1,
+    status ENUM('active','ended') NOT NULL DEFAULT 'active',
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_class_teachers_class (class_id, academic_year_id, is_current),
+    KEY idx_class_teachers_user (user_id),
+    CONSTRAINT fk_class_teachers_class FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_class_teachers_stream FOREIGN KEY (stream_id) REFERENCES class_streams(id) ON DELETE SET NULL ON UPDATE RESTRICT,
+    CONSTRAINT fk_class_teachers_year FOREIGN KEY (academic_year_id) REFERENCES academic_years(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_class_teachers_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS subjects (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    short_name VARCHAR(20) DEFAULT NULL,
+    code VARCHAR(30) NOT NULL,
+    department_id INT UNSIGNED DEFAULT NULL,
+    education_level ENUM('nursery','primary','o_level','a_level','tvet','mixed') NOT NULL DEFAULT 'primary',
+    category ENUM('compulsory','optional','elective') NOT NULL DEFAULT 'compulsory',
+    description VARCHAR(255) DEFAULT NULL,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_subjects_name (name),
+    UNIQUE KEY uq_subjects_code (code),
+    KEY idx_subjects_department (department_id),
+    CONSTRAINT fk_subjects_department FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS class_subjects (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    class_id INT UNSIGNED NOT NULL,
+    subject_id INT UNSIGNED NOT NULL,
+    academic_year_id INT UNSIGNED NOT NULL,
+    teacher_user_id BIGINT UNSIGNED DEFAULT NULL,
+    weekly_hours TINYINT UNSIGNED DEFAULT NULL,
+    lessons_per_week TINYINT UNSIGNED DEFAULT NULL,
+    lesson_duration_minutes SMALLINT UNSIGNED DEFAULT NULL,
+    is_double_lesson TINYINT(1) NOT NULL DEFAULT 0,
+    has_practical TINYINT(1) NOT NULL DEFAULT 0,
+    has_lab TINYINT(1) NOT NULL DEFAULT 0,
+    revision_sessions_per_week TINYINT UNSIGNED DEFAULT NULL,
+    status ENUM('active','inactive') NOT NULL DEFAULT 'active',
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_class_subject_year (class_id, subject_id, academic_year_id),
+    KEY idx_class_subjects_teacher (teacher_user_id),
+    KEY idx_class_subjects_subject (subject_id),
+    CONSTRAINT fk_class_subjects_class FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_class_subjects_subject FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_class_subjects_year FOREIGN KEY (academic_year_id) REFERENCES academic_years(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_class_subjects_teacher FOREIGN KEY (teacher_user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS teacher_allocations (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    class_subject_id INT UNSIGNED NOT NULL,
+    teacher_user_id BIGINT UNSIGNED NOT NULL,
+    term_id INT UNSIGNED DEFAULT NULL,
+    max_lessons TINYINT UNSIGNED DEFAULT NULL,
+    appointment_date DATE DEFAULT NULL,
+    end_date DATE DEFAULT NULL,
+    is_current TINYINT(1) NOT NULL DEFAULT 1,
+    status ENUM('active','ended') NOT NULL DEFAULT 'active',
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_teacher_alloc_class_subject (class_subject_id, is_current),
+    KEY idx_teacher_alloc_teacher (teacher_user_id),
+    CONSTRAINT fk_teacher_alloc_class_subject FOREIGN KEY (class_subject_id) REFERENCES class_subjects(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_teacher_alloc_teacher FOREIGN KEY (teacher_user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_teacher_alloc_term FOREIGN KEY (term_id) REFERENCES terms(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Permissions: reuse the existing Academic group (id via code lookup) for
+-- every new code in this phase, rather than fragmenting Roles & Permissions
+-- with a new group per feature.
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'departments', g.id, 'departments.assign_hod', 'Assign Head of Department', 'Appoint or end a department head'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'departments.assign_hod');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'classes', g.id, 'classes.assign_teacher', 'Assign Class Teacher', 'Appoint or end a class teacher'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'classes.assign_teacher');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'subjects', g.id, 'subjects.view', 'View subjects', 'View the subject catalog'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'subjects.view');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'subjects', g.id, 'subjects.create', 'Create subjects', 'Add subjects to the catalog'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'subjects.create');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'subjects', g.id, 'subjects.edit', 'Edit subjects', 'Edit or archive subjects'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'subjects.edit');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'subjects', g.id, 'subjects.assign', 'Assign subjects to classes', 'Add or remove a class''s subjects and their teacher'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'subjects.assign');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'subjects', g.id, 'subjects.manage_hours', 'Manage subject hours', 'Configure weekly hours/lessons for a class''s subject'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'subjects.manage_hours');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'teacher_allocation', g.id, 'teacher_allocation.view', 'View teacher allocations', 'View which teacher is assigned where'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'teacher_allocation.view');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'teacher_allocation', g.id, 'teacher_allocation.create', 'Create teacher allocations', 'Assign a teacher to a class''s subject'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'teacher_allocation.create');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'teacher_allocation', g.id, 'teacher_allocation.edit', 'Edit teacher allocations', 'Reassign or end a teacher allocation'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'teacher_allocation.edit');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'teacher_workload', g.id, 'teacher_workload.view', 'View teacher workload', 'View computed teaching workload'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'teacher_workload.view');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'allocation_reports', g.id, 'allocation_reports.view', 'View allocation reports', 'View the academic structure dashboard and reports'
+FROM permission_groups g WHERE g.code = 'academic'
+  AND NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'allocation_reports.view');
+
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'departments.assign_hod', 'classes.assign_teacher', 'subjects.view', 'subjects.create', 'subjects.edit',
+    'subjects.assign', 'subjects.manage_hours', 'teacher_allocation.view', 'teacher_allocation.create',
+    'teacher_allocation.edit', 'teacher_workload.view', 'allocation_reports.view'
+)
+WHERE r.code = 'super_admin'
+  AND NOT EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);
+
+-- Director: full academic oversight. Dean of Studies: manage departments,
+-- classes, subjects, assign teachers, view workload/reports (per spec).
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'departments.manage', 'departments.assign_hod', 'classes.assign_teacher', 'subjects.view', 'subjects.create',
+    'subjects.edit', 'subjects.assign', 'subjects.manage_hours', 'teacher_allocation.view', 'teacher_allocation.create',
+    'teacher_allocation.edit', 'teacher_workload.view', 'allocation_reports.view'
+)
+WHERE r.code IN ('director', 'dos')
+  AND NOT EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);
+
+-- Secretary: view-only, per spec ("View academic structure only, if permitted").
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN ('subjects.view', 'teacher_workload.view', 'allocation_reports.view')
+WHERE r.code = 'secretary'
+  AND NOT EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);
+
+-- Teacher: subject catalog only. Deliberately NOT granted teacher_workload.view
+-- or allocation_reports.view here -- without per-teacher row scoping (not
+-- built yet), either would expose every teacher's workload/allocations to
+-- every teacher, the same over-exposure concern already noted for
+-- students.view on the teacher/parent roles in Phase 6.
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code = 'subjects.view'
+WHERE r.code = 'teacher'
+  AND NOT EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);
+
+UPDATE permissions SET is_system = 1 WHERE code IN (
+    'departments.assign_hod', 'classes.assign_teacher', 'subjects.view', 'subjects.create', 'subjects.edit',
+    'subjects.assign', 'subjects.manage_hours', 'teacher_allocation.view', 'teacher_allocation.create',
+    'teacher_allocation.edit', 'teacher_workload.view', 'allocation_reports.view'
 );

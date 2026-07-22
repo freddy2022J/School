@@ -20,8 +20,7 @@ if (empty($input)) {
 }
 
 $departmentId = (int) ($input['id'] ?? ($input['department_id'] ?? 0));
-$headUserId = (int) ($input['head_user_id'] ?? 0) ?: null;
-$result = update_department($conn, $userId, $departmentId, (string) ($input['name'] ?? ''), (string) ($input['description'] ?? ''), $headUserId);
+$result = update_department($conn, $userId, $departmentId, $input);
 
 if (empty($result['success'])) {
     $status = !empty($result['errors']) ? 422 : 400;

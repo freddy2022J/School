@@ -19,13 +19,7 @@ if (empty($input)) {
     $input = $_POST;
 }
 
-$result = create_class(
-    $conn, $userId,
-    (string) ($input['name'] ?? ''),
-    (string) ($input['education_level'] ?? ''),
-    (int) ($input['capacity'] ?? 0) ?: null,
-    (int) ($input['display_order'] ?? 0)
-);
+$result = create_class($conn, $userId, $input);
 
 if (empty($result['success'])) {
     $status = !empty($result['errors']) ? 422 : 400;

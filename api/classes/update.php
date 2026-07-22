@@ -20,13 +20,7 @@ if (empty($input)) {
 }
 
 $classId = (int) ($input['id'] ?? ($input['class_id'] ?? 0));
-$result = update_class(
-    $conn, $userId, $classId,
-    (string) ($input['name'] ?? ''),
-    (string) ($input['education_level'] ?? ''),
-    (int) ($input['capacity'] ?? 0) ?: null,
-    (int) ($input['display_order'] ?? 0)
-);
+$result = update_class($conn, $userId, $classId, $input);
 
 if (empty($result['success'])) {
     $status = !empty($result['errors']) ? 422 : 400;

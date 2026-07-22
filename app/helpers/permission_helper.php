@@ -169,6 +169,16 @@ function build_sidebar_menu(mysqli $conn, int $userId): array
             'permission' => 'classes.view',
         ],
         [
+            'label' => 'Subjects',
+            'path' => '/School/modules/subjects/index.php',
+            'permission' => 'subjects.view',
+        ],
+        [
+            'label' => 'Academic Structure',
+            'path' => '/School/modules/academic_structure/dashboard.php',
+            'permission' => 'allocation_reports.view',
+        ],
+        [
             'label' => 'Admissions',
             'path' => '/School/modules/admissions/index.php',
             'permission' => 'students.admit',

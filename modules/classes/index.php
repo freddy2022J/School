@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../app/config/config.php';
 require_once __DIR__ . '/../../app/services/class_service.php';
+require_once __DIR__ . '/../../app/services/department_service.php';
 
 $userId = require_authentication(false);
 require_permission($conn, $userId, 'classes.view', false);
@@ -24,21 +25,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $result = ['success' => false, 'message' => 'Unknown action.'];
 
         if ($action === 'create_class') {
-            $result = create_class(
-                $conn, $userId,
-                (string) ($_POST['name'] ?? ''),
-                (string) ($_POST['education_level'] ?? ''),
-                (int) ($_POST['capacity'] ?? 0) ?: null,
-                (int) ($_POST['display_order'] ?? 0)
-            );
+            $result = create_class($conn, $userId, $_POST);
         } elseif ($action === 'update_class') {
-            $result = update_class(
-                $conn, $userId, (int) ($_POST['class_id'] ?? 0),
-                (string) ($_POST['name'] ?? ''),
-                (string) ($_POST['education_level'] ?? ''),
-                (int) ($_POST['capacity'] ?? 0) ?: null,
-                (int) ($_POST['display_order'] ?? 0)
-            );
+            $result = update_class($conn, $userId, (int) ($_POST['class_id'] ?? 0), $_POST);
         } elseif ($action === 'delete_class') {
             $result = delete_class($conn, $userId, (int) ($_POST['class_id'] ?? 0));
         } elseif ($action === 'create_stream') {
@@ -60,6 +49,8 @@ foreach ($classes as &$class) {
     $class['streams'] = get_streams_for_class($conn, $class['id']);
 }
 unset($class);
+
+$departments = get_departments($conn);
 
 $editId = (int) ($_GET['edit'] ?? 0);
 $editing = null;
@@ -89,7 +80,7 @@ require __DIR__ . '/../../app/includes/navbar.php';
         <?php if ($canManage): ?>
         <div class="bg-white shadow rounded-xl p-6 mb-6">
             <h2 class="text-sm font-semibold text-slate-700 mb-4"><?= $editing ? 'Edit Class' : 'Create Class' ?></h2>
-            <form method="post" class="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
+            <form method="post" class="grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
                 <input type="hidden" name="csrf_token" value="<?= h($csrf) ?>">
                 <input type="hidden" name="action" value="<?= $editing ? 'update_class' : 'create_class' ?>">
                 <?php if ($editing): ?><input type="hidden" name="class_id" value="<?= (int) $editing['id'] ?>"><?php endif; ?>
@@ -107,14 +98,27 @@ require __DIR__ . '/../../app/includes/navbar.php';
                     </select>
                 </div>
                 <div>
+                    <label class="block text-sm font-medium text-slate-700">Department</label>
+                    <select name="department_id" class="mt-1 w-full rounded-lg border-slate-300">
+                        <option value="">None</option>
+                        <?php foreach ($departments as $dept): ?>
+                            <option value="<?= (int) $dept['id'] ?>" <?= (int) ($editing['department_id'] ?? 0) === $dept['id'] ? 'selected' : '' ?>><?= h($dept['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
                     <label class="block text-sm font-medium text-slate-700">Capacity</label>
-                    <input type="number" name="capacity" min="0" value="<?= h((string) ($editing['capacity'] ?? '')) ?>" class="mt-1 w-full rounded-lg border-slate-300">
+                    <input type="number" name="capacity" min="1" value="<?= h((string) ($editing['capacity'] ?? '')) ?>" class="mt-1 w-full rounded-lg border-slate-300">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-slate-700">Default Classroom</label>
+                    <input name="default_classroom" maxlength="100" value="<?= h((string) ($editing['default_classroom'] ?? '')) ?>" class="mt-1 w-full rounded-lg border-slate-300">
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-slate-700">Display Order</label>
                     <input type="number" name="display_order" value="<?= h((string) ($editing['display_order'] ?? 0)) ?>" class="mt-1 w-full rounded-lg border-slate-300">
                 </div>
-                <div class="flex gap-2">
+                <div class="flex gap-2 md:col-span-2">
                     <button class="w-full bg-blue-800 hover:bg-blue-700 text-white rounded-lg py-2.5 font-medium"><?= $editing ? 'Save' : 'Create' ?></button>
                     <?php if ($editing): ?><a href="/School/modules/classes/index.php" class="w-full text-center rounded-lg py-2.5 font-medium border border-slate-300 text-slate-600 hover:bg-slate-50">Cancel</a><?php endif; ?>
                 </div>
@@ -127,22 +131,28 @@ require __DIR__ . '/../../app/includes/navbar.php';
                 <div class="bg-white shadow rounded-xl p-5">
                     <div class="flex items-center justify-between mb-3">
                         <div>
-                            <div class="text-lg font-bold text-slate-800"><?= h($class['name']) ?></div>
-                            <div class="text-xs text-slate-500"><?= h(ucwords(str_replace('_', ' ', $class['education_level']))) ?> &middot; <?= (int) $class['student_count'] ?> student(s)<?= $class['capacity'] ? ' / capacity ' . (int) $class['capacity'] : '' ?></div>
+                            <div class="text-lg font-bold text-slate-800"><?= h($class['name']) ?> <span class="text-xs font-normal text-slate-400 font-mono"><?= h((string) ($class['class_code'] ?? '')) ?></span></div>
+                            <div class="text-xs text-slate-500">
+                                <?= h(ucwords(str_replace('_', ' ', $class['education_level']))) ?>
+                                <?= $class['department_name'] ? ' &middot; ' . h($class['department_name']) : '' ?>
+                                &middot; <?= (int) $class['student_count'] ?> student(s)<?= $class['capacity'] ? ' / capacity ' . (int) $class['capacity'] : '' ?>
+                            </div>
+                            <div class="text-xs text-slate-400 mt-0.5">Class Teacher: <?= h((string) ($class['class_teacher_name'] ?? 'Unassigned')) ?> &middot; <?= (int) $class['subject_count'] ?> subject(s)</div>
                         </div>
-                        <?php if ($canManage): ?>
                         <div class="flex items-center gap-2 text-xs">
-                            <a href="/School/modules/classes/index.php?edit=<?= (int) $class['id'] ?>" class="text-blue-700 hover:underline">Edit</a>
-                            <?php if ((int) $class['student_count'] === 0): ?>
-                                <form method="post" onsubmit="return confirm('Delete class <?= h($class['name']) ?>?');">
-                                    <input type="hidden" name="csrf_token" value="<?= h($csrf) ?>">
-                                    <input type="hidden" name="action" value="delete_class">
-                                    <input type="hidden" name="class_id" value="<?= (int) $class['id'] ?>">
-                                    <button class="text-red-600 hover:underline">Delete</button>
-                                </form>
+                            <a href="/School/modules/classes/view.php?id=<?= (int) $class['id'] ?>" class="text-blue-700 hover:underline">View</a>
+                            <?php if ($canManage): ?>
+                                <a href="/School/modules/classes/index.php?edit=<?= (int) $class['id'] ?>" class="text-blue-700 hover:underline">Edit</a>
+                                <?php if ((int) $class['student_count'] === 0): ?>
+                                    <form method="post" onsubmit="return confirm('Delete class <?= h($class['name']) ?>?');">
+                                        <input type="hidden" name="csrf_token" value="<?= h($csrf) ?>">
+                                        <input type="hidden" name="action" value="delete_class">
+                                        <input type="hidden" name="class_id" value="<?= (int) $class['id'] ?>">
+                                        <button class="text-red-600 hover:underline">Delete</button>
+                                    </form>
+                                <?php endif; ?>
                             <?php endif; ?>
                         </div>
-                        <?php endif; ?>
                     </div>
 
                     <div class="flex flex-wrap gap-2 mb-3">
