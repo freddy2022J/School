@@ -1329,3 +1329,213 @@ UPDATE permissions SET is_system = 1 WHERE code IN (
     'subjects.assign', 'subjects.manage_hours', 'teacher_allocation.view', 'teacher_allocation.create',
     'teacher_allocation.edit', 'teacher_workload.view', 'allocation_reports.view'
 );
+
+-- ============================================================
+-- Timetable Management Phase 8: Manual + rule-based automatic scheduling.
+-- No school_id (single-school). Deliberately NOT built here:
+-- teacher_availability/teacher_unavailability/teacher_preferences/
+-- class_availability (conflict-checking is derived from actually-scheduled
+-- timetable_entries plus the existing teacher_allocations data, rather than
+-- a parallel constraint-config system); subject_requirements/
+-- subject_period_requirements (class_subjects from Phase 7 already carries
+-- weekly_hours/lessons_per_week/is_double_lesson/has_practical/has_lab per
+-- class+subject+year -- reusing it, not duplicating it); timetable_conflicts
+-- as a stored table (computed on demand, same reasoning as teacher workload
+-- in Phase 7 -- a cached table would just drift); timetable_versions/
+-- timetable_history/timetable_logs (reuse audit_logs plus a version int on
+-- timetables, the rule applied since Phase 5); manual_adjustments as its own
+-- table (reuse audit_logs -- undo/redo is explicitly deferred, this is a
+-- read-only history trail, not an interactive stack).
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS timetable_periods (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(50) NOT NULL,
+    start_time TIME NOT NULL,
+    end_time TIME NOT NULL,
+    period_order INT NOT NULL,
+    is_teaching_period TINYINT(1) NOT NULL DEFAULT 1,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_timetable_periods_order (period_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS timetable_settings (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    working_days VARCHAR(20) NOT NULL DEFAULT '1,2,3,4,5',
+    school_open_time TIME NOT NULL DEFAULT '07:30:00',
+    school_close_time TIME NOT NULL DEFAULT '16:00:00',
+    lesson_duration_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 40,
+    max_lessons_per_teacher_per_day TINYINT UNSIGNED NOT NULL DEFAULT 6,
+    max_lessons_per_teacher_per_week SMALLINT UNSIGNED NOT NULL DEFAULT 30,
+    max_lessons_per_student_per_day TINYINT UNSIGNED NOT NULL DEFAULT 8,
+    max_double_lessons_per_week TINYINT UNSIGNED NOT NULL DEFAULT 4,
+    updated_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO timetable_settings (id, working_days)
+SELECT 1, '1,2,3,4,5' WHERE NOT EXISTS (SELECT 1 FROM timetable_settings WHERE id = 1);
+
+INSERT INTO timetable_periods (name, start_time, end_time, period_order, is_teaching_period)
+SELECT * FROM (SELECT 'Period 1' AS name, '07:30:00' AS start_time, '08:10:00' AS end_time, 1 AS period_order, 1 AS is_teaching_period) t
+WHERE NOT EXISTS (SELECT 1 FROM timetable_periods WHERE period_order = 1);
+INSERT INTO timetable_periods (name, start_time, end_time, period_order, is_teaching_period)
+SELECT * FROM (SELECT 'Period 2', '08:10:00', '08:50:00', 2, 1) t
+WHERE NOT EXISTS (SELECT 1 FROM timetable_periods WHERE period_order = 2);
+INSERT INTO timetable_periods (name, start_time, end_time, period_order, is_teaching_period)
+SELECT * FROM (SELECT 'Break', '08:50:00', '09:10:00', 3, 0) t
+WHERE NOT EXISTS (SELECT 1 FROM timetable_periods WHERE period_order = 3);
+INSERT INTO timetable_periods (name, start_time, end_time, period_order, is_teaching_period)
+SELECT * FROM (SELECT 'Period 3', '09:10:00', '09:50:00', 4, 1) t
+WHERE NOT EXISTS (SELECT 1 FROM timetable_periods WHERE period_order = 4);
+INSERT INTO timetable_periods (name, start_time, end_time, period_order, is_teaching_period)
+SELECT * FROM (SELECT 'Period 4', '09:50:00', '10:30:00', 5, 1) t
+WHERE NOT EXISTS (SELECT 1 FROM timetable_periods WHERE period_order = 5);
+INSERT INTO timetable_periods (name, start_time, end_time, period_order, is_teaching_period)
+SELECT * FROM (SELECT 'Lunch', '10:30:00', '11:10:00', 6, 0) t
+WHERE NOT EXISTS (SELECT 1 FROM timetable_periods WHERE period_order = 6);
+INSERT INTO timetable_periods (name, start_time, end_time, period_order, is_teaching_period)
+SELECT * FROM (SELECT 'Period 5', '11:10:00', '11:50:00', 7, 1) t
+WHERE NOT EXISTS (SELECT 1 FROM timetable_periods WHERE period_order = 7);
+INSERT INTO timetable_periods (name, start_time, end_time, period_order, is_teaching_period)
+SELECT * FROM (SELECT 'Period 6', '11:50:00', '12:30:00', 8, 1) t
+WHERE NOT EXISTS (SELECT 1 FROM timetable_periods WHERE period_order = 8);
+
+CREATE TABLE IF NOT EXISTS timetables (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(150) NOT NULL,
+    academic_year_id INT UNSIGNED NOT NULL,
+    term_id INT UNSIGNED NOT NULL,
+    class_id INT UNSIGNED NOT NULL,
+    stream_id INT UNSIGNED DEFAULT NULL,
+    status ENUM('draft','published','archived') NOT NULL DEFAULT 'draft',
+    version INT UNSIGNED NOT NULL DEFAULT 1,
+    is_current TINYINT(1) NOT NULL DEFAULT 1,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_timetable_version (class_id, stream_id, term_id, version),
+    KEY idx_timetables_current (class_id, term_id, is_current),
+    KEY idx_timetables_term (term_id),
+    CONSTRAINT fk_timetables_year FOREIGN KEY (academic_year_id) REFERENCES academic_years(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_timetables_term FOREIGN KEY (term_id) REFERENCES terms(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_timetables_class FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_timetables_stream FOREIGN KEY (stream_id) REFERENCES class_streams(id) ON DELETE SET NULL ON UPDATE RESTRICT,
+    CONSTRAINT fk_timetables_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS timetable_entries (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    timetable_id INT UNSIGNED NOT NULL,
+    day_of_week TINYINT UNSIGNED NOT NULL,
+    period_id INT UNSIGNED NOT NULL,
+    class_subject_id INT UNSIGNED NOT NULL,
+    teacher_user_id BIGINT UNSIGNED DEFAULT NULL,
+    is_locked TINYINT(1) NOT NULL DEFAULT 0,
+    notes VARCHAR(255) DEFAULT NULL,
+    created_by BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_entry_slot (timetable_id, day_of_week, period_id),
+    KEY idx_entries_teacher_slot (teacher_user_id, day_of_week, period_id),
+    KEY idx_entries_class_subject (class_subject_id),
+    CONSTRAINT fk_entries_timetable FOREIGN KEY (timetable_id) REFERENCES timetables(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_entries_period FOREIGN KEY (period_id) REFERENCES timetable_periods(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_entries_class_subject FOREIGN KEY (class_subject_id) REFERENCES class_subjects(id) ON DELETE CASCADE ON UPDATE RESTRICT,
+    CONSTRAINT fk_entries_teacher FOREIGN KEY (teacher_user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO permission_groups (name, code, color, display_order)
+SELECT 'Timetable', 'timetable', 'violet', 28
+WHERE NOT EXISTS (SELECT 1 FROM permission_groups WHERE code = 'timetable');
+
+INSERT INTO permissions (module, group_id, code, name, description)
+SELECT 'timetable', g.id, x.code, x.name, x.description
+FROM permission_groups g
+JOIN (
+    SELECT 'timetable.view' AS code, 'View timetables' AS name, 'View own timetable and the timetable list' AS description
+    UNION ALL SELECT 'timetable.create', 'Create timetables', 'Create a manual timetable'
+    UNION ALL SELECT 'timetable.edit', 'Edit timetables', 'Edit timetable entries (move/swap/replace)'
+    UNION ALL SELECT 'timetable.delete', 'Archive timetables', 'Archive/restore a timetable'
+    UNION ALL SELECT 'timetable.generate', 'Generate timetables', 'Run the automatic timetable generator'
+    UNION ALL SELECT 'timetable.publish', 'Publish timetables', 'Publish or unpublish a timetable'
+    UNION ALL SELECT 'timetable.print', 'Print timetables', 'Print timetables'
+    UNION ALL SELECT 'timetable.export', 'Export timetables', 'Export timetables to CSV'
+    UNION ALL SELECT 'timetable.conflicts.view', 'View conflicts', 'View the conflict report'
+    UNION ALL SELECT 'timetable.conflicts.resolve', 'Resolve conflicts', 'Resolve timetable conflicts'
+    UNION ALL SELECT 'timetable.manual_adjust', 'Manual adjustments', 'Move/swap/lock/unlock lessons'
+    UNION ALL SELECT 'timetable.teacher.view', 'View any teacher timetable', 'View any teacher''s timetable (not just your own)'
+    UNION ALL SELECT 'timetable.class.view', 'View class timetables', 'View any class''s timetable'
+    UNION ALL SELECT 'timetable.department.view', 'View department timetable', 'View a department''s aggregated timetable'
+    UNION ALL SELECT 'timetable.school.view', 'View school timetable', 'View the whole-school timetable'
+) x ON g.code = 'timetable'
+WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = x.code);
+
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'timetable.view', 'timetable.create', 'timetable.edit', 'timetable.delete', 'timetable.generate',
+    'timetable.publish', 'timetable.print', 'timetable.export', 'timetable.conflicts.view',
+    'timetable.conflicts.resolve', 'timetable.manual_adjust', 'timetable.teacher.view', 'timetable.class.view',
+    'timetable.department.view', 'timetable.school.view'
+)
+WHERE r.code = 'super_admin'
+  AND NOT EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);
+
+-- Director: view/approve/print per spec ("View all timetables, Approve
+-- timetable, Print reports" -- approve maps to publish here).
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'timetable.view', 'timetable.publish', 'timetable.print', 'timetable.export', 'timetable.conflicts.view',
+    'timetable.teacher.view', 'timetable.class.view', 'timetable.department.view', 'timetable.school.view'
+)
+WHERE r.code = 'director'
+  AND NOT EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);
+
+-- Dean of Studies: create/generate/resolve/publish, full operational control.
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN (
+    'timetable.view', 'timetable.create', 'timetable.edit', 'timetable.delete', 'timetable.generate',
+    'timetable.publish', 'timetable.print', 'timetable.export', 'timetable.conflicts.view',
+    'timetable.conflicts.resolve', 'timetable.manual_adjust', 'timetable.teacher.view', 'timetable.class.view',
+    'timetable.department.view', 'timetable.school.view'
+)
+WHERE r.code = 'dos'
+  AND NOT EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);
+
+-- Secretary: view + print only, per spec ("View timetable, if permitted").
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN ('timetable.view', 'timetable.print')
+WHERE r.code = 'secretary'
+  AND NOT EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);
+
+-- Teacher: their own timetable + print only. Deliberately NOT granted
+-- timetable.teacher.view/class.view/department.view/school.view -- those
+-- would let a teacher browse every other teacher's and every class's
+-- schedule, the same over-exposure concern already applied to
+-- students.view (Phase 6) and teacher_workload.view (Phase 7). The "My
+-- Timetable" page uses timetable.view alone, scoped to the logged-in user.
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN ('timetable.view', 'timetable.print')
+WHERE r.code = 'teacher'
+  AND NOT EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id AND rp.permission_id = p.id);
+
+UPDATE permissions SET is_system = 1 WHERE code IN (
+    'timetable.view', 'timetable.create', 'timetable.edit', 'timetable.delete', 'timetable.generate',
+    'timetable.publish', 'timetable.print', 'timetable.export', 'timetable.conflicts.view',
+    'timetable.conflicts.resolve', 'timetable.manual_adjust', 'timetable.teacher.view', 'timetable.class.view',
+    'timetable.department.view', 'timetable.school.view'
+);

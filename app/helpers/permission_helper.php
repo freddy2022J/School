@@ -179,6 +179,11 @@ function build_sidebar_menu(mysqli $conn, int $userId): array
             'permission' => 'allocation_reports.view',
         ],
         [
+            'label' => 'Timetables',
+            'path' => '/School/modules/timetables/index.php',
+            'permission' => 'timetable.view',
+        ],
+        [
             'label' => 'Admissions',
             'path' => '/School/modules/admissions/index.php',
             'permission' => 'students.admit',
