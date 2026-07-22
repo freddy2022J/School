@@ -133,14 +133,24 @@ function build_sidebar_menu(mysqli $conn, int $userId): array
             'permission' => 'dashboard.view',
         ],
         [
-            'label' => 'Create User',
-            'path' => '/School/modules/users/create.php',
-            'permission' => 'users.create',
-        ],
-        [
             'label' => 'Schools',
             'path' => '/School/modules/schools/index.php',
             'permission' => 'schools.view',
+        ],
+        [
+            'label' => 'Users',
+            'path' => '/School/modules/users/index.php',
+            'permission' => 'users.view',
+        ],
+        [
+            'label' => 'Roles',
+            'path' => '/School/modules/roles/index.php',
+            'permission' => 'roles.view',
+        ],
+        [
+            'label' => 'Permissions',
+            'path' => '/School/modules/permissions/index.php',
+            'permission' => 'permissions.view',
         ],
         [
             'label' => 'Academic Years',

@@ -44,8 +44,16 @@ require __DIR__ . '/../../app/includes/navbar.php';
         <div class="max-w-md mx-auto">
             <div class="flex items-center justify-between mb-4">
                 <h1 class="text-2xl font-bold text-slate-800">Change Password</h1>
-                <a href="/School/modules/profile/index.php" class="text-blue-700 hover:underline text-sm">Back to profile</a>
+                <?php if (empty($_SESSION['force_password_change'])): ?>
+                    <a href="/School/modules/profile/index.php" class="text-blue-700 hover:underline text-sm">Back to profile</a>
+                <?php endif; ?>
             </div>
+
+            <?php if (!empty($_SESSION['force_password_change'])): ?>
+                <div class="mb-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 px-4 py-3 text-sm">
+                    Your password was reset by an administrator. You must set a new password before continuing.
+                </div>
+            <?php endif; ?>
 
             <?php require __DIR__ . '/../../app/includes/alerts.php'; ?>
 

@@ -411,3 +411,63 @@ WHERE r.code = 'super_admin'
       SELECT 1 FROM role_permissions rp
       WHERE rp.role_id = r.id AND rp.permission_id = p.id
   );
+
+-- ============================================================
+-- Super Admin Module, part 2: User / Role / Permission Management
+-- ============================================================
+
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS is_system TINYINT(1) NOT NULL DEFAULT 0 AFTER is_active;
+
+-- Seeded roles are protected from deletion/rename by non-superadmin actions.
+UPDATE roles SET is_system = 1 WHERE code IN ('super_admin', 'dos', 'secretary', 'teacher', 'parent', 'director');
+
+INSERT INTO permissions (module, code, name, description)
+SELECT 'users', 'users.view', 'View users', 'View the full user directory, profiles, and activity'
+WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'users.view');
+
+INSERT INTO permissions (module, code, name, description)
+SELECT 'users', 'users.manage', 'Manage users', 'Edit, deactivate, delete, reset password, unlock any account'
+WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'users.manage');
+
+INSERT INTO permissions (module, code, name, description)
+SELECT 'roles', 'roles.view', 'View roles', 'View the role list and their permissions'
+WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'roles.view');
+
+INSERT INTO permissions (module, code, name, description)
+SELECT 'roles', 'roles.manage', 'Manage roles', 'Create/edit/delete/duplicate roles'
+WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'roles.manage');
+
+INSERT INTO permissions (module, code, name, description)
+SELECT 'permissions', 'permissions.view', 'View permissions', 'View the permission catalog and assignments'
+WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'permissions.view');
+
+INSERT INTO permissions (module, code, name, description)
+SELECT 'permissions', 'permissions.manage', 'Manage permissions', 'Create/edit/delete permissions, assign to roles, grant/deny user overrides'
+WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'permissions.manage');
+
+INSERT INTO role_permissions (role_id, permission_id, is_allowed)
+SELECT r.id, p.id, 1
+FROM roles r
+JOIN permissions p ON p.code IN ('users.view', 'users.manage', 'roles.view', 'roles.manage', 'permissions.view', 'permissions.manage')
+WHERE r.code = 'super_admin'
+  AND NOT EXISTS (
+      SELECT 1 FROM role_permissions rp
+      WHERE rp.role_id = r.id AND rp.permission_id = p.id
+  );
+
+-- Permissions the PHP code itself hardcodes a require_permission() check
+-- against; deleting one would 500 a live page, so these can't be deleted
+-- via the UI. Custom permissions Super Admin creates later stay deletable.
+ALTER TABLE permissions ADD COLUMN IF NOT EXISTS is_system TINYINT(1) NOT NULL DEFAULT 0 AFTER description;
+
+UPDATE permissions SET is_system = 1 WHERE code IN (
+    'dashboard.view', 'users.create', 'users.manage_permissions', 'users.view', 'users.manage',
+    'roles.view', 'roles.manage', 'permissions.view', 'permissions.manage',
+    'academic.view', 'academic.manage', 'profile.manage', 'schools.view', 'schools.manage'
+);
+
+-- Who granted/denied this per-user override, for accountability. No FK: kept
+-- as a plain reference (this install's MariaDB doesn't support a conditional
+-- "ADD CONSTRAINT IF NOT EXISTS", and the audit_logs row on the same action
+-- already gives a durable, queryable trail).
+ALTER TABLE user_permissions ADD COLUMN IF NOT EXISTS created_by BIGINT UNSIGNED DEFAULT NULL AFTER reason;

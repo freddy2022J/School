@@ -6,8 +6,10 @@ $currentPath = parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH)
 
 $sidebarIcons = [
     'Dashboard' => '<path stroke-linecap="round" stroke-linejoin="round" d="M3 12l9-8 9 8"/><path stroke-linecap="round" stroke-linejoin="round" d="M5 10.5V19a1 1 0 0 0 1 1h4v-5h4v5h4a1 1 0 0 0 1-1v-8.5"/>',
-    'Create User' => '<circle cx="9" cy="8" r="3"/><path stroke-linecap="round" d="M3.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><path stroke-linecap="round" d="M17 8v4M15 10h4"/>',
     'Schools' => '<path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V9.5l7-4.5 7 4.5V21"/><path stroke-linecap="round" d="M9.5 21v-5h5v5"/>',
+    'Users' => '<circle cx="8.5" cy="7.5" r="3"/><circle cx="16" cy="9" r="2.25"/><path stroke-linecap="round" d="M2.75 19c0-3.2 2.6-5.5 5.75-5.5s5.75 2.3 5.75 5.5"/><path stroke-linecap="round" d="M15 14c2.3.2 4 2.1 4 5"/>',
+    'Roles' => '<path stroke-linecap="round" stroke-linejoin="round" d="M12 3.5 4.5 6.5V11c0 4.5 3 8 7.5 9.5 4.5-1.5 7.5-5 7.5-9.5V6.5L12 3.5Z"/><path stroke-linecap="round" stroke-linejoin="round" d="m9 12 2 2 4-4"/>',
+    'Permissions' => '<path stroke-linecap="round" stroke-linejoin="round" d="M12 3.5 4.5 6.5V11c0 4.5 3 8 7.5 9.5 4.5-1.5 7.5-5 7.5-9.5V6.5L12 3.5Z"/><circle cx="12" cy="10.5" r="1.75"/><path stroke-linecap="round" d="M12 12.25V15"/>',
     'Academic Years' => '<rect x="4" y="5.5" width="16" height="14.5" rx="1.5"/><path stroke-linecap="round" d="M8 3.5v4M16 3.5v4M4 9.5h16"/>',
     'My Profile' => '<circle cx="12" cy="8.5" r="3.25"/><path stroke-linecap="round" d="M5.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6"/>',
 ];

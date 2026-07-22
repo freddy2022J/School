@@ -12,7 +12,7 @@ function current_user_id(): int
 
 function get_current_user_basic(mysqli $conn, int $userId): ?array
 {
-    $sql = 'SELECT id, role_id, username, email, full_name, phone, last_login_at FROM users WHERE id = ? AND is_active = 1 AND is_deleted = 0 LIMIT 1';
+    $sql = 'SELECT id, role_id, username, email, full_name, phone, last_login_at, force_password_change FROM users WHERE id = ? AND is_active = 1 AND is_deleted = 0 LIMIT 1';
     $stmt = mysqli_prepare($conn, $sql);
     if (!$stmt) {
         log_app_error('Current user lookup prepare failed: ' . mysqli_error($conn));
@@ -74,7 +74,7 @@ function has_any_user_account(mysqli $conn): bool
 
 function find_user_by_identifier(mysqli $conn, string $identifier): ?array
 {
-    $sql = 'SELECT id, role_id, username, email, password_hash, full_name, is_active, is_deleted FROM users WHERE (username = ? OR email = ?) LIMIT 1';
+    $sql = 'SELECT id, role_id, username, email, password_hash, full_name, is_active, is_deleted, force_password_change FROM users WHERE (username = ? OR email = ?) LIMIT 1';
     $stmt = mysqli_prepare($conn, $sql);
     if (!$stmt) {
         log_app_error('Find user prepare failed: ' . mysqli_error($conn));
@@ -362,6 +362,7 @@ function auth_login(mysqli $conn, string $identifier, string $password, bool $is
     session_regenerate_id(true);
     $_SESSION['user_id'] = (int) $user['id'];
     $_SESSION['role_id'] = (int) $user['role_id'];
+    $_SESSION['force_password_change'] = ((int) $user['force_password_change']) === 1;
     unset($_SESSION['permissions_cache']);
 
     $sql = 'UPDATE users SET last_login_at = NOW(), updated_at = CURRENT_TIMESTAMP WHERE id = ?';
@@ -551,6 +552,7 @@ function attempt_remember_me_login(mysqli $conn): bool
     session_regenerate_id(true);
     $_SESSION['user_id'] = $userId;
     $_SESSION['role_id'] = (int) $user['role_id'];
+    $_SESSION['force_password_change'] = ((int) $user['force_password_change']) === 1;
     unset($_SESSION['permissions_cache']);
 
     create_remember_me($conn, $userId);
@@ -758,7 +760,7 @@ function reset_password_with_token(mysqli $conn, string $token, string $newPassw
 
     mysqli_begin_transaction($conn);
 
-    $updateUserSql = 'UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?';
+    $updateUserSql = 'UPDATE users SET password_hash = ?, force_password_change = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?';
     $updateUserStmt = mysqli_prepare($conn, $updateUserSql);
     if (!$updateUserStmt) {
         mysqli_rollback($conn);
@@ -842,7 +844,7 @@ function change_own_password(mysqli $conn, int $userId, string $currentPassword,
 
     mysqli_begin_transaction($conn);
 
-    $updateSql = 'UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?';
+    $updateSql = 'UPDATE users SET password_hash = ?, force_password_change = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?';
     $updateStmt = mysqli_prepare($conn, $updateSql);
     if (!$updateStmt) {
         mysqli_rollback($conn);
@@ -865,6 +867,7 @@ function change_own_password(mysqli $conn, int $userId, string $currentPassword,
     }
 
     mysqli_commit($conn);
+    $_SESSION['force_password_change'] = false;
     revoke_all_remember_tokens_for_user($conn, $userId);
 
     return ['success' => true, 'message' => 'Password changed successfully.'];

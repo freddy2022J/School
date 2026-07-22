@@ -35,6 +35,9 @@ require_once __DIR__ . '/../middleware/csrf.php';
 require_once __DIR__ . '/../services/academic_service.php';
 require_once __DIR__ . '/../services/dashboard_service.php';
 require_once __DIR__ . '/../services/school_service.php';
+require_once __DIR__ . '/../services/user_management_service.php';
+require_once __DIR__ . '/../services/role_service.php';
+require_once __DIR__ . '/../services/permission_service.php';
 
 require_not_in_maintenance();
 enforce_https_if_production();
