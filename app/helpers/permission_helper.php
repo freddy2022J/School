@@ -60,6 +60,7 @@ function fetch_user_permissions(mysqli $conn, int $userId): array
             ON up.permission_id = p.id
             AND up.user_id = ?
             AND up.is_deleted = 0
+            AND (up.expires_at IS NULL OR up.expires_at > NOW())
         WHERE p.is_deleted = 0
     ";
 

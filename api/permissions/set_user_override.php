@@ -22,11 +22,14 @@ $targetId = (int) ($input['user_id'] ?? 0);
 $permissionId = (int) ($input['permission_id'] ?? 0);
 $allow = (string) ($input['type'] ?? '') === 'grant';
 $reason = (string) ($input['reason'] ?? '');
+$expiresAt = (string) ($input['expires_at'] ?? '');
+$approvalNotes = (string) ($input['approval_notes'] ?? '');
 
-$result = set_user_permission_override($conn, $userId, $targetId, $permissionId, $allow, $reason);
+$result = set_user_permission_override($conn, $userId, $targetId, $permissionId, $allow, $reason, $expiresAt, $approvalNotes);
 
 if (empty($result['success'])) {
-    json_response(false, null, (string) ($result['message'] ?? 'Unable to set override.'), [], 400);
+    $status = !empty($result['errors']) ? 422 : 400;
+    json_response(false, null, (string) ($result['message'] ?? 'Unable to set override.'), (array) ($result['errors'] ?? []), $status);
 }
 
 json_response(true, null, (string) $result['message'], [], 200);

@@ -19,7 +19,8 @@ if (empty($input)) {
 }
 
 $id = (int) ($input['id'] ?? 0);
-$result = update_permission($conn, $userId, $id, (string) ($input['name'] ?? ''), (string) ($input['description'] ?? ''));
+$groupId = isset($input['group_id']) && (int) $input['group_id'] > 0 ? (int) $input['group_id'] : null;
+$result = update_permission($conn, $userId, $id, (string) ($input['name'] ?? ''), (string) ($input['description'] ?? ''), $groupId, (int) ($input['display_order'] ?? 0));
 
 if (empty($result['success'])) {
     $status = !empty($result['errors']) ? 422 : 400;

@@ -148,6 +148,7 @@ require __DIR__ . '/../../app/includes/navbar.php';
                                 <?php if ($canManage): ?>
                                     <a href="/School/modules/users/edit.php?id=<?= (int) $u['id'] ?>" class="text-blue-700 hover:underline text-xs">Edit</a>
                                     <a href="/School/modules/permissions/user_overrides.php?id=<?= (int) $u['id'] ?>" class="text-blue-700 hover:underline text-xs">Permissions</a>
+                                    <a href="/School/modules/permissions/effective.php?user_id=<?= (int) $u['id'] ?>" class="text-blue-700 hover:underline text-xs">Effective</a>
 
                                     <form method="post" class="inline">
                                         <input type="hidden" name="csrf_token" value="<?= h($csrf) ?>">

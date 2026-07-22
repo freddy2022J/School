@@ -26,10 +26,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $result = create_permission(
                 $conn,
                 $userId,
-                (string) ($_POST['module'] ?? ''),
-                (string) ($_POST['code'] ?? ''),
+                (int) ($_POST['group_id'] ?? 0),
+                (string) ($_POST['action_name'] ?? ''),
                 (string) ($_POST['name'] ?? ''),
-                (string) ($_POST['description'] ?? '')
+                (string) ($_POST['description'] ?? ''),
+                (int) ($_POST['display_order'] ?? 0)
             );
         } elseif ($action === 'delete') {
             $result = delete_permission($conn, $userId, (int) ($_POST['permission_id'] ?? 0));
@@ -43,8 +44,24 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 }
 
+if (($_GET['export'] ?? '') === 'csv') {
+    $grouped = get_permissions_grouped($conn);
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="permissions.csv"');
+    $out = fopen('php://output', 'w');
+    fputcsv($out, ['Group', 'Code', 'Name', 'Description', 'Type']);
+    foreach ($grouped as $label => $permissions) {
+        foreach ($permissions as $perm) {
+            fputcsv($out, [$label, $perm['code'], $perm['name'], $perm['description'], $perm['is_system'] ? 'Built-in' : 'Custom']);
+        }
+    }
+    fclose($out);
+    exit;
+}
+
 $grouped = get_permissions_grouped($conn);
 $roles = get_roles($conn);
+$permissionGroups = get_permission_groups($conn);
 
 $csrf = csrf_token();
 $menuItems = build_sidebar_menu($conn, $userId);
@@ -58,6 +75,10 @@ require __DIR__ . '/../../app/includes/navbar.php';
     <main class="flex-1 p-6">
         <div class="flex items-center justify-between mb-4">
             <h1 class="text-2xl font-bold text-slate-800">Permissions</h1>
+            <div class="flex items-center gap-3 text-sm">
+                <a href="/School/modules/permissions/effective.php" class="text-blue-700 hover:underline">Effective Permissions</a>
+                <a href="?export=csv" class="text-blue-700 hover:underline">Export CSV</a>
+            </div>
         </div>
 
         <?php require __DIR__ . '/../../app/includes/alerts.php'; ?>
@@ -77,16 +98,20 @@ require __DIR__ . '/../../app/includes/navbar.php';
         <?php if ($canManage): ?>
         <div class="bg-white shadow rounded-xl p-6 mb-6">
             <h2 class="text-sm font-semibold text-slate-700 mb-4">Create Permission</h2>
-            <form method="post" class="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
+            <form method="post" class="grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
                 <input type="hidden" name="csrf_token" value="<?= h($csrf) ?>">
                 <input type="hidden" name="action" value="create">
                 <div>
-                    <label class="block text-sm font-medium text-slate-700">Module</label>
-                    <input name="module" required placeholder="transport" class="mt-1 w-full rounded-lg border-slate-300">
+                    <label class="block text-sm font-medium text-slate-700">Group</label>
+                    <select name="group_id" required class="mt-1 w-full rounded-lg border-slate-300">
+                        <?php foreach ($permissionGroups as $group): ?>
+                            <option value="<?= (int) $group['id'] ?>"><?= h($group['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-slate-700">Code</label>
-                    <input name="code" required placeholder="transport.manage" class="mt-1 w-full rounded-lg border-slate-300">
+                    <label class="block text-sm font-medium text-slate-700">Action</label>
+                    <input name="action_name" required placeholder="manage" class="mt-1 w-full rounded-lg border-slate-300">
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-slate-700">Display Name</label>
@@ -97,16 +122,24 @@ require __DIR__ . '/../../app/includes/navbar.php';
                     <input name="description" class="mt-1 w-full rounded-lg border-slate-300">
                 </div>
                 <div>
+                    <label class="block text-sm font-medium text-slate-700">Order</label>
+                    <input type="number" name="display_order" value="0" class="mt-1 w-full rounded-lg border-slate-300">
+                </div>
+                <div>
                     <button class="w-full bg-blue-800 hover:bg-blue-700 text-white rounded-lg py-2.5 font-medium">Create</button>
                 </div>
             </form>
         </div>
         <?php endif; ?>
 
-        <?php foreach ($grouped as $module => $permissions): ?>
+        <?php foreach ($grouped as $label => $permissions):
+            $groupColor = $permissions[0]['group_color'] ?? 'slate';
+        ?>
             <div class="bg-white shadow rounded-xl overflow-hidden mb-4">
-                <div class="px-4 py-3 bg-slate-50 border-b border-slate-100">
-                    <h3 class="text-sm font-semibold text-slate-700 capitalize"><?= h($module) ?></h3>
+                <div class="px-4 py-3 bg-slate-50 border-b border-slate-100 flex items-center gap-2">
+                    <span class="h-2.5 w-2.5 rounded-full <?= h(color_dot_class($groupColor)) ?>"></span>
+                    <h3 class="text-sm font-semibold text-slate-700"><?= h($label) ?></h3>
+                    <span class="text-xs text-slate-400">(<?= count($permissions) ?>)</span>
                 </div>
                 <table class="w-full text-sm">
                     <tbody class="divide-y divide-slate-100">
@@ -116,11 +149,9 @@ require __DIR__ . '/../../app/includes/navbar.php';
                                 <td class="px-4 py-2.5 text-slate-800"><?= h($perm['name']) ?></td>
                                 <td class="px-4 py-2.5 text-slate-500"><?= h((string) ($perm['description'] ?? '')) ?></td>
                                 <td class="px-4 py-2.5 w-24">
-                                    <?php if ($perm['is_system']): ?>
-                                        <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">Built-in</span>
-                                    <?php else: ?>
-                                        <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700">Custom</span>
-                                    <?php endif; ?>
+                                    <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium <?= h(color_badge_classes($perm['is_system'] ? 'slate' : 'blue')) ?>">
+                                        <?= $perm['is_system'] ? 'Built-in' : 'Custom' ?>
+                                    </span>
                                 </td>
                                 <?php if ($canManage): ?>
                                 <td class="px-4 py-2.5 whitespace-nowrap w-32">

@@ -21,7 +21,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!csrf_validate($_POST['csrf_token'] ?? null)) {
         $error = 'Invalid request token. Please refresh and try again.';
     } else {
-        $result = update_role($conn, $userId, $roleId, (string) ($_POST['name'] ?? ''), (string) ($_POST['description'] ?? ''));
+        $result = update_role(
+            $conn,
+            $userId,
+            $roleId,
+            (string) ($_POST['name'] ?? ''),
+            (string) ($_POST['description'] ?? ''),
+            (string) ($_POST['color'] ?? 'slate'),
+            (string) ($_POST['icon'] ?? ''),
+            (int) ($_POST['priority'] ?? 0),
+            (string) ($_POST['notes'] ?? '')
+        );
         if (!empty($result['success'])) {
             redirect_to('/School/modules/roles/index.php');
         }
@@ -68,6 +78,36 @@ require __DIR__ . '/../../app/includes/navbar.php';
                     <label class="block text-sm font-medium text-slate-700">Code</label>
                     <input disabled class="mt-1 w-full rounded-lg border-slate-200 bg-slate-50 text-slate-500" value="<?= h((string) $role['code']) ?>">
                     <p class="text-xs text-slate-400 mt-1">The internal code cannot be changed once created.</p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700">Color</label>
+                        <select name="color" class="mt-1 w-full rounded-lg border-slate-300">
+                            <?php foreach (ROLE_COLORS as $color): ?>
+                                <option value="<?= h($color) ?>" <?= ($values['color'] ?? '') === $color ? 'selected' : '' ?>><?= h(ucfirst($color)) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700">Priority</label>
+                        <input type="number" name="priority" class="mt-1 w-full rounded-lg border-slate-300" value="<?= (int) ($values['priority'] ?? 0) ?>">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-slate-700">Icon</label>
+                    <select name="icon" class="mt-1 w-full rounded-lg border-slate-300">
+                        <option value="">None</option>
+                        <?php foreach (array_keys(ROLE_ICONS) as $iconKey): ?>
+                            <option value="<?= h($iconKey) ?>" <?= ($values['icon'] ?? '') === $iconKey ? 'selected' : '' ?>><?= h(ucfirst($iconKey)) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-slate-700">Notes</label>
+                    <textarea name="notes" rows="3" class="mt-1 w-full rounded-lg border-slate-300"><?= h((string) ($values['notes'] ?? '')) ?></textarea>
                 </div>
 
                 <?php if ($role['is_system']): ?>

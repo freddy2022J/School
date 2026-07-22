@@ -471,3 +471,79 @@ UPDATE permissions SET is_system = 1 WHERE code IN (
 -- "ADD CONSTRAINT IF NOT EXISTS", and the audit_logs row on the same action
 -- already gives a durable, queryable trail).
 ALTER TABLE user_permissions ADD COLUMN IF NOT EXISTS created_by BIGINT UNSIGNED DEFAULT NULL AFTER reason;
+
+-- ============================================================
+-- Enterprise Role & Permission Management
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS permission_groups (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    code VARCHAR(50) NOT NULL,
+    color VARCHAR(20) NOT NULL DEFAULT 'slate',
+    icon VARCHAR(50) DEFAULT NULL,
+    display_order INT NOT NULL DEFAULT 0,
+    is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_permission_groups_code (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO permission_groups (name, code, color, display_order)
+SELECT v.name, v.code, v.color, v.ord FROM (
+    SELECT 'Dashboard' AS name, 'dashboard' AS code, 'blue' AS color, 1 AS ord
+    UNION ALL SELECT 'Schools', 'schools', 'teal', 2
+    UNION ALL SELECT 'Users', 'users', 'blue', 3
+    UNION ALL SELECT 'Roles', 'roles', 'violet', 4
+    UNION ALL SELECT 'Permissions', 'permissions', 'violet', 5
+    UNION ALL SELECT 'Academic', 'academic', 'blue', 6
+    UNION ALL SELECT 'Students', 'students', 'blue', 7
+    UNION ALL SELECT 'Parents', 'parents', 'teal', 8
+    UNION ALL SELECT 'Teachers', 'teachers', 'blue', 9
+    UNION ALL SELECT 'Director', 'director', 'slate', 10
+    UNION ALL SELECT 'Dean Of Studies', 'dean_of_studies', 'slate', 11
+    UNION ALL SELECT 'Dean Of Discipline', 'dean_of_discipline', 'red', 12
+    UNION ALL SELECT 'Secretary', 'secretary', 'slate', 13
+    UNION ALL SELECT 'Finance', 'finance', 'green', 14
+    UNION ALL SELECT 'Attendance', 'attendance', 'amber', 15
+    UNION ALL SELECT 'Homework', 'homework', 'amber', 16
+    UNION ALL SELECT 'Exams', 'exams', 'red', 17
+    UNION ALL SELECT 'Timetable', 'timetable', 'amber', 18
+    UNION ALL SELECT 'Marks', 'marks', 'red', 19
+    UNION ALL SELECT 'Library', 'library', 'teal', 20
+    UNION ALL SELECT 'Reports', 'reports', 'slate', 21
+    UNION ALL SELECT 'Communication', 'communication', 'teal', 22
+    UNION ALL SELECT 'Analytics', 'analytics', 'violet', 23
+    UNION ALL SELECT 'Settings', 'settings', 'slate', 24
+    UNION ALL SELECT 'System', 'system', 'slate', 25
+    UNION ALL SELECT 'Profile', 'profile', 'blue', 26
+) v
+WHERE NOT EXISTS (SELECT 1 FROM permission_groups WHERE code = v.code);
+
+ALTER TABLE permissions ADD COLUMN IF NOT EXISTS group_id INT UNSIGNED DEFAULT NULL AFTER module;
+ALTER TABLE permissions ADD COLUMN IF NOT EXISTS display_order INT NOT NULL DEFAULT 0 AFTER group_id;
+
+-- Backfill group_id from the existing free-text module column (module and
+-- permission_groups.code use the same values by convention).
+UPDATE permissions p
+JOIN permission_groups g ON g.code = p.module
+SET p.group_id = g.id
+WHERE p.group_id IS NULL;
+
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS color VARCHAR(20) NOT NULL DEFAULT 'slate' AFTER description;
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS icon VARCHAR(50) DEFAULT NULL AFTER color;
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS priority INT NOT NULL DEFAULT 0 AFTER icon;
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT NULL AFTER priority;
+
+-- Temporary / time-limited permission overrides. NULL = permanent.
+ALTER TABLE user_permissions ADD COLUMN IF NOT EXISTS expires_at DATETIME DEFAULT NULL AFTER reason;
+ALTER TABLE user_permissions ADD COLUMN IF NOT EXISTS approval_notes VARCHAR(255) DEFAULT NULL AFTER created_by;
+
+-- Sensible defaults for the built-in roles' chrome (color/priority); admins
+-- can restyle any role, including these, from the edit screen.
+UPDATE roles SET color = 'red', priority = 100 WHERE code = 'super_admin';
+UPDATE roles SET color = 'violet', priority = 90 WHERE code = 'director';
+UPDATE roles SET color = 'blue', priority = 80 WHERE code = 'dos';
+UPDATE roles SET color = 'teal', priority = 60 WHERE code = 'secretary';
+UPDATE roles SET color = 'amber', priority = 50 WHERE code = 'teacher';
+UPDATE roles SET color = 'green', priority = 20 WHERE code = 'parent';

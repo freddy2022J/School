@@ -18,6 +18,40 @@ function get_client_ip(): string
     return $ip;
 }
 
+// Fixed set so Tailwind's runtime scanner sees every literal class name it
+// needs to generate -- a string built as "bg-{$color}-100" would still work
+// since the CDN build scans the final HTML, but keeping a fixed map avoids
+// ever emitting a color that isn't in the app's palette.
+function color_badge_classes(string $color): string
+{
+    $map = [
+        'slate' => 'bg-slate-100 text-slate-700',
+        'blue' => 'bg-blue-100 text-blue-700',
+        'teal' => 'bg-teal-100 text-teal-700',
+        'amber' => 'bg-amber-100 text-amber-700',
+        'red' => 'bg-red-100 text-red-700',
+        'green' => 'bg-green-100 text-green-700',
+        'violet' => 'bg-violet-100 text-violet-700',
+    ];
+
+    return $map[$color] ?? $map['slate'];
+}
+
+function color_dot_class(string $color): string
+{
+    $map = [
+        'slate' => 'bg-slate-400',
+        'blue' => 'bg-blue-500',
+        'teal' => 'bg-teal-500',
+        'amber' => 'bg-amber-500',
+        'red' => 'bg-red-500',
+        'green' => 'bg-green-500',
+        'violet' => 'bg-violet-500',
+    ];
+
+    return $map[$color] ?? $map['slate'];
+}
+
 function get_user_agent(): string
 {
     return normalize_string($_SERVER['HTTP_USER_AGENT'] ?? '', 255);

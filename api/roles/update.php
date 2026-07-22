@@ -19,7 +19,17 @@ if (empty($input)) {
 }
 
 $roleId = (int) ($input['id'] ?? 0);
-$result = update_role($conn, $userId, $roleId, (string) ($input['name'] ?? ''), (string) ($input['description'] ?? ''));
+$result = update_role(
+    $conn,
+    $userId,
+    $roleId,
+    (string) ($input['name'] ?? ''),
+    (string) ($input['description'] ?? ''),
+    (string) ($input['color'] ?? 'slate'),
+    (string) ($input['icon'] ?? ''),
+    (int) ($input['priority'] ?? 0),
+    (string) ($input['notes'] ?? '')
+);
 
 if (empty($result['success'])) {
     $status = !empty($result['errors']) ? 422 : 400;

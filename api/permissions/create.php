@@ -21,10 +21,11 @@ if (empty($input)) {
 $result = create_permission(
     $conn,
     $userId,
-    (string) ($input['module'] ?? ''),
-    (string) ($input['code'] ?? ''),
+    (int) ($input['group_id'] ?? 0),
+    (string) ($input['action'] ?? ''),
     (string) ($input['name'] ?? ''),
-    (string) ($input['description'] ?? '')
+    (string) ($input['description'] ?? ''),
+    (int) ($input['display_order'] ?? 0)
 );
 
 if (empty($result['success'])) {

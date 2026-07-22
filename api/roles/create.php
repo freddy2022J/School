@@ -18,7 +18,16 @@ if (empty($input)) {
     $input = $_POST;
 }
 
-$result = create_role($conn, $userId, (string) ($input['name'] ?? ''), (string) ($input['description'] ?? ''));
+$result = create_role(
+    $conn,
+    $userId,
+    (string) ($input['name'] ?? ''),
+    (string) ($input['description'] ?? ''),
+    (string) ($input['color'] ?? 'slate'),
+    (string) ($input['icon'] ?? ''),
+    (int) ($input['priority'] ?? 0),
+    (string) ($input['notes'] ?? '')
+);
 
 if (empty($result['success'])) {
     $status = !empty($result['errors']) ? 422 : 400;

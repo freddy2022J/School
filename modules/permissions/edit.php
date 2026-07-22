@@ -21,7 +21,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!csrf_validate($_POST['csrf_token'] ?? null)) {
         $error = 'Invalid request token. Please refresh and try again.';
     } else {
-        $result = update_permission($conn, $userId, $permissionId, (string) ($_POST['name'] ?? ''), (string) ($_POST['description'] ?? ''));
+        $groupId = (int) ($_POST['group_id'] ?? 0);
+        $result = update_permission(
+            $conn,
+            $userId,
+            $permissionId,
+            (string) ($_POST['name'] ?? ''),
+            (string) ($_POST['description'] ?? ''),
+            $groupId > 0 ? $groupId : null,
+            (int) ($_POST['display_order'] ?? 0)
+        );
         if (!empty($result['success'])) {
             redirect_to('/School/modules/permissions/index.php');
         }
@@ -31,6 +40,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
 }
 
+$permissionGroups = get_permission_groups($conn);
 $csrf = csrf_token();
 $menuItems = build_sidebar_menu($conn, $userId);
 $pageTitle = 'Edit Permission';
@@ -68,6 +78,22 @@ require __DIR__ . '/../../app/includes/navbar.php';
                 <div>
                     <label class="block text-sm font-medium text-slate-700">Description</label>
                     <input name="description" class="mt-1 w-full rounded-lg border-slate-300" value="<?= h((string) ($values['description'] ?? '')) ?>">
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700">Group</label>
+                        <select name="group_id" class="mt-1 w-full rounded-lg border-slate-300">
+                            <?php foreach ($permissionGroups as $group): ?>
+                                <option value="<?= (int) $group['id'] ?>" <?= (int) ($values['group_id'] ?? 0) === (int) $group['id'] ? 'selected' : '' ?>><?= h($group['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <p class="text-xs text-slate-400 mt-1">Reorganizes where this shows up; the code stays the same.</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700">Display Order</label>
+                        <input type="number" name="display_order" class="mt-1 w-full rounded-lg border-slate-300" value="<?= (int) ($values['display_order'] ?? 0) ?>">
+                    </div>
                 </div>
 
                 <button class="bg-blue-800 hover:bg-blue-700 text-white rounded-lg px-6 py-2.5">Save Changes</button>

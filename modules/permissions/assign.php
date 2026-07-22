@@ -26,9 +26,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!csrf_validate($_POST['csrf_token'] ?? null)) {
         $error = 'Invalid request token. Please refresh and try again.';
     } else {
-        $permissionId = (int) ($_POST['permission_id'] ?? 0);
-        $grant = !empty($_POST['grant']);
-        $result = set_role_permission($conn, $userId, $roleId, $permissionId, $grant);
+        $action = (string) ($_POST['action'] ?? 'toggle');
+
+        if ($action === 'bulk') {
+            $ids = array_map('intval', (array) ($_POST['permission_ids'] ?? []));
+            $grant = !empty($_POST['grant']);
+            $result = set_role_permissions_bulk($conn, $userId, $roleId, $ids, $grant);
+        } else {
+            $permissionId = (int) ($_POST['permission_id'] ?? 0);
+            $grant = !empty($_POST['grant']);
+            $result = set_role_permission($conn, $userId, $roleId, $permissionId, $grant);
+        }
 
         if (!empty($result['success'])) {
             $message = (string) $result['message'];
@@ -41,6 +49,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 $grouped = get_permissions_grouped($conn);
 $roleMap = get_role_permission_map($conn, $roleId);
 $roles = get_roles($conn);
+$totalPermissions = array_sum(array_map('count', $grouped));
+$totalGranted = count($roleMap);
 
 $csrf = csrf_token();
 $menuItems = build_sidebar_menu($conn, $userId);
@@ -56,7 +66,7 @@ require __DIR__ . '/../../app/includes/navbar.php';
             <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
                 <div>
                     <h1 class="text-2xl font-bold text-slate-800"><?= h($role['name']) ?></h1>
-                    <p class="text-sm text-slate-500">Toggle which permissions this role grants by default.</p>
+                    <p class="text-sm text-slate-500"><?= $totalGranted ?> of <?= $totalPermissions ?> permissions granted</p>
                 </div>
                 <a href="/School/modules/permissions/index.php" class="text-blue-700 hover:underline text-sm">Back to Permissions</a>
             </div>
@@ -72,15 +82,48 @@ require __DIR__ . '/../../app/includes/navbar.php';
                 <?php endforeach; ?>
             </div>
 
-            <?php foreach ($grouped as $module => $permissions): ?>
-                <div class="bg-white shadow rounded-xl overflow-hidden mb-4">
-                    <div class="px-4 py-3 bg-slate-50 border-b border-slate-100">
-                        <h3 class="text-sm font-semibold text-slate-700 capitalize"><?= h($module) ?></h3>
+            <div class="mb-4">
+                <input type="text" id="permSearch" placeholder="Search permissions..."
+                       class="w-full rounded-lg border-slate-300 text-sm" autocomplete="off">
+            </div>
+
+            <?php foreach ($grouped as $label => $permissions):
+                $groupColor = $permissions[0]['group_color'] ?? 'slate';
+                $groupGrantedCount = count(array_filter($permissions, fn ($p) => isset($roleMap[$p['id']])));
+                $groupIds = array_column($permissions, 'id');
+            ?>
+                <div class="bg-white shadow rounded-xl overflow-hidden mb-4 perm-group" data-group>
+                    <div class="px-4 py-3 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+                        <div class="flex items-center gap-2">
+                            <span class="h-2.5 w-2.5 rounded-full <?= h(color_dot_class($groupColor)) ?>"></span>
+                            <h3 class="text-sm font-semibold text-slate-700"><?= h($label) ?></h3>
+                            <span class="text-xs text-slate-400 group-counter"><?= $groupGrantedCount ?>/<?= count($permissions) ?> granted</span>
+                        </div>
+                        <?php if ($canManage): ?>
+                        <div class="flex gap-3 text-xs">
+                            <form method="post" onsubmit="return confirm('Grant all <?= count($permissions) ?> permissions in <?= h($label) ?>?');">
+                                <input type="hidden" name="csrf_token" value="<?= h($csrf) ?>">
+                                <input type="hidden" name="role_id" value="<?= (int) $roleId ?>">
+                                <input type="hidden" name="action" value="bulk">
+                                <input type="hidden" name="grant" value="1">
+                                <?php foreach ($groupIds as $pid): ?><input type="hidden" name="permission_ids[]" value="<?= (int) $pid ?>"><?php endforeach; ?>
+                                <button class="text-blue-700 hover:underline">Select All</button>
+                            </form>
+                            <form method="post" onsubmit="return confirm('Remove all <?= count($permissions) ?> permissions in <?= h($label) ?>?');">
+                                <input type="hidden" name="csrf_token" value="<?= h($csrf) ?>">
+                                <input type="hidden" name="role_id" value="<?= (int) $roleId ?>">
+                                <input type="hidden" name="action" value="bulk">
+                                <input type="hidden" name="grant" value="0">
+                                <?php foreach ($groupIds as $pid): ?><input type="hidden" name="permission_ids[]" value="<?= (int) $pid ?>"><?php endforeach; ?>
+                                <button class="text-slate-500 hover:underline">Deselect All</button>
+                            </form>
+                        </div>
+                        <?php endif; ?>
                     </div>
                     <ul class="divide-y divide-slate-100">
                         <?php foreach ($permissions as $perm): ?>
                             <?php $granted = isset($roleMap[$perm['id']]); ?>
-                            <li class="px-4 py-2.5 flex items-center justify-between gap-4">
+                            <li class="px-4 py-2.5 flex items-center justify-between gap-4 perm-row" data-search="<?= h(mb_strtolower($perm['name'] . ' ' . $perm['code'])) ?>">
                                 <div>
                                     <div class="text-sm text-slate-800"><?= h($perm['name']) ?></div>
                                     <div class="text-xs text-slate-400 font-mono"><?= h($perm['code']) ?></div>
@@ -108,4 +151,18 @@ require __DIR__ . '/../../app/includes/navbar.php';
         </div>
     </main>
 </div>
+<script>
+    document.getElementById('permSearch').addEventListener('input', function () {
+        var term = this.value.trim().toLowerCase();
+        document.querySelectorAll('.perm-row').forEach(function (row) {
+            row.style.display = row.dataset.search.indexOf(term) === -1 ? 'none' : '';
+        });
+        document.querySelectorAll('.perm-group').forEach(function (group) {
+            var anyVisible = Array.prototype.some.call(group.querySelectorAll('.perm-row'), function (row) {
+                return row.style.display !== 'none';
+            });
+            group.style.display = anyVisible ? '' : 'none';
+        });
+    });
+</script>
 <?php require __DIR__ . '/../../app/includes/footer.php'; ?>

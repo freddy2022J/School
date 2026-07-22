@@ -30,7 +30,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $targetId,
                 (int) ($_POST['permission_id'] ?? 0),
                 (string) ($_POST['type'] ?? '') === 'grant',
-                (string) ($_POST['reason'] ?? '')
+                (string) ($_POST['reason'] ?? ''),
+                (string) ($_POST['expires_at'] ?? ''),
+                (string) ($_POST['approval_notes'] ?? '')
             );
         } elseif ($action === 'remove') {
             $result = remove_user_permission_override($conn, $userId, $targetId, (int) ($_POST['permission_id'] ?? 0));
@@ -97,6 +99,15 @@ require __DIR__ . '/../../app/includes/navbar.php';
                         <label class="block text-sm font-medium text-slate-700">Reason</label>
                         <input name="reason" placeholder="Optional" class="mt-1 w-full rounded-lg border-slate-300">
                     </div>
+                    <div>
+                        <label class="block text-sm font-medium text-slate-700">Expires</label>
+                        <input type="datetime-local" name="expires_at" class="mt-1 w-full rounded-lg border-slate-300">
+                        <p class="text-xs text-slate-400 mt-1">Leave blank for a permanent override.</p>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-slate-700">Approval Notes</label>
+                        <input name="approval_notes" placeholder="e.g. Approved by Director on call, ref #123" class="mt-1 w-full rounded-lg border-slate-300">
+                    </div>
                     <div class="md:col-span-4">
                         <button class="bg-blue-800 hover:bg-blue-700 text-white rounded-lg px-6 py-2.5 text-sm font-medium">Save Override</button>
                     </div>
@@ -110,16 +121,17 @@ require __DIR__ . '/../../app/includes/navbar.php';
                             <th class="px-4 py-3">Permission</th>
                             <th class="px-4 py-3">Type</th>
                             <th class="px-4 py-3">Reason</th>
+                            <th class="px-4 py-3">Expires</th>
                             <th class="px-4 py-3">Set On</th>
                             <th class="px-4 py-3">Actions</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                         <?php if (empty($overrides)): ?>
-                            <tr><td colspan="5" class="px-4 py-6 text-center text-slate-400">No individual overrides for this user.</td></tr>
+                            <tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">No individual overrides for this user.</td></tr>
                         <?php endif; ?>
                         <?php foreach ($overrides as $override): ?>
-                            <tr>
+                            <tr class="<?= $override['is_expired'] ? 'opacity-50' : '' ?>">
                                 <td class="px-4 py-3">
                                     <div class="text-slate-800"><?= h($override['name']) ?></div>
                                     <div class="text-xs text-slate-400 font-mono"><?= h($override['code']) ?></div>
@@ -132,6 +144,15 @@ require __DIR__ . '/../../app/includes/navbar.php';
                                     <?php endif; ?>
                                 </td>
                                 <td class="px-4 py-3 text-slate-500"><?= h((string) ($override['reason'] ?? '—')) ?></td>
+                                <td class="px-4 py-3 text-xs">
+                                    <?php if ($override['expires_at'] === null): ?>
+                                        <span class="text-slate-400">Never</span>
+                                    <?php elseif ($override['is_expired']): ?>
+                                        <span class="inline-block px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-700">Expired <?= h($override['expires_at']) ?></span>
+                                    <?php else: ?>
+                                        <span class="text-slate-600"><?= h($override['expires_at']) ?></span>
+                                    <?php endif; ?>
+                                </td>
                                 <td class="px-4 py-3 text-slate-500 text-xs"><?= h($override['created_at']) ?></td>
                                 <td class="px-4 py-3">
                                     <form method="post" onsubmit="return confirm('Remove this override?');">
