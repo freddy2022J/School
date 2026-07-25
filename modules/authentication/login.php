@@ -50,16 +50,22 @@ require __DIR__ . '/../../app/includes/header.php';
 <div class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-blue-950 via-blue-900 to-slate-900">
     <div class="w-full max-w-md">
         <div class="flex justify-center mb-6">
-            <div class="h-14 w-14 rounded-2xl bg-white/10 flex items-center justify-center ring-1 ring-white/20">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" class="h-7 w-7">
-                    <path d="M12 3 1 9l11 6 9-4.9V17h2V9L12 3Z" stroke-linecap="round" stroke-linejoin="round"/>
-                    <path d="M5 10.5V16c0 1.7 3.13 3 7 3s7-1.3 7-3v-5.5" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-            </div>
+            <?php if (!empty($schoolLogoPath)): ?>
+                <div class="h-14 w-14 rounded-2xl bg-white/10 flex items-center justify-center ring-1 ring-white/20 overflow-hidden">
+                    <img src="<?= h($schoolLogoPath) ?>" alt="<?= h($schoolName) ?>" class="h-full w-full object-contain">
+                </div>
+            <?php else: ?>
+                <div class="h-14 w-14 rounded-2xl bg-white/10 flex items-center justify-center ring-1 ring-white/20">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" class="h-7 w-7">
+                        <path d="M12 3 1 9l11 6 9-4.9V17h2V9L12 3Z" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M5 10.5V16c0 1.7 3.13 3 7 3s7-1.3 7-3v-5.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </div>
+            <?php endif; ?>
         </div>
 
         <div class="w-full bg-white shadow-2xl rounded-2xl p-8">
-            <h1 class="text-2xl font-bold text-slate-800 text-center"><?= h(APP_NAME) ?></h1>
+            <h1 class="text-2xl font-bold text-slate-800 text-center"><?= h($schoolName) ?></h1>
             <p class="text-sm text-slate-500 mt-1 text-center">Sign in with your staff or parent account.</p>
 
             <?php if ($error !== ''): ?>

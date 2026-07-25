@@ -18,6 +18,7 @@ function student_row_to_array(array $row): array
     return [
         'id' => (int) $row['id'],
         'admission_id' => isset($row['admission_id']) ? (int) $row['admission_id'] : null,
+        'user_id' => isset($row['user_id']) && $row['user_id'] !== null ? (int) $row['user_id'] : null,
         'student_code' => (string) $row['student_code'],
         'admission_number' => $row['admission_number'],
         'first_name' => (string) $row['first_name'],

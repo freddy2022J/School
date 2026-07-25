@@ -10,6 +10,7 @@ require_permission($conn, $userId, 'timetable.view', false);
 $canCreate = user_has_permission($conn, $userId, 'timetable.create');
 $canPublish = user_has_permission($conn, $userId, 'timetable.publish');
 $canDelete = user_has_permission($conn, $userId, 'timetable.delete');
+$canManageSettings = user_has_permission($conn, $userId, 'timetable.settings.manage');
 
 $error = '';
 $message = '';
@@ -81,8 +82,9 @@ $statusColors = ['draft' => 'bg-amber-100 text-amber-700', 'published' => 'bg-gr
             <h1 class="text-2xl font-bold text-slate-800">Timetables</h1>
             <div class="flex items-center gap-3">
                 <a href="/School/modules/timetables/dashboard.php" class="text-sm text-blue-700 hover:underline">Dashboard</a>
+                <a href="/School/modules/timetables/daily.php" class="text-sm text-blue-700 hover:underline">Daily</a>
                 <a href="/School/modules/timetables/conflicts.php" class="text-sm text-blue-700 hover:underline">Conflicts</a>
-                <?php if ($canCreate): ?><a href="/School/modules/timetables/settings.php" class="text-sm text-blue-700 hover:underline">Settings</a><?php endif; ?>
+                <?php if ($canManageSettings): ?><a href="/School/modules/timetables/settings.php" class="text-sm text-blue-700 hover:underline">Settings</a><?php endif; ?>
                 <?php if (user_has_permission($conn, $userId, 'timetable.generate')): ?>
                     <a href="/School/modules/timetables/generate.php" class="bg-blue-800 hover:bg-blue-700 text-white rounded-lg px-4 py-2 text-sm font-medium">Generate</a>
                 <?php endif; ?>

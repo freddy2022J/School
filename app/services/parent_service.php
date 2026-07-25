@@ -11,6 +11,7 @@ function parent_row_to_array(array $row): array
 {
     return [
         'id' => (int) $row['id'],
+        'user_id' => isset($row['user_id']) && $row['user_id'] !== null ? (int) $row['user_id'] : null,
         'full_name' => (string) $row['full_name'],
         'phone' => $row['phone'],
         'email' => $row['email'],

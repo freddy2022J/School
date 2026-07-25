@@ -45,10 +45,23 @@ function secure_upload_file(array $file, array $allowedMimeTypes, string $destin
         return ['success' => false, 'message' => 'File type is not allowed.'];
     }
 
+    // The on-disk filename is never shown to a user (downloads use the
+    // stored `original_name` DB column for the browser-facing filename), so
+    // an unmapped type falling through to .bin is cosmetic, not functional
+    // -- still worth covering the office/media types homework/materials
+    // uploads add, for sysadmin sanity when browsing storage/ directly.
     $extensionMap = [
         'image/jpeg' => 'jpg',
         'image/png' => 'png',
         'application/pdf' => 'pdf',
+        'application/msword' => 'doc',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+        'application/vnd.ms-powerpoint' => 'ppt',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation' => 'pptx',
+        'application/vnd.ms-excel' => 'xls',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+        'video/mp4' => 'mp4',
+        'audio/mpeg' => 'mp3',
     ];
 
     $extension = $extensionMap[$mimeType] ?? 'bin';

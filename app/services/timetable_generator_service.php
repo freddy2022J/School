@@ -71,10 +71,21 @@ function generate_timetable_for_class(mysqli $conn, int $actorUserId, int $class
     }
 
     // classOccupied[day][period_id] = true once a slot is filled for this class.
+    // classDailyCount[day] and classDoubleLessonsThisWeek enforce the two
+    // class-level settings the generator used to read from Settings but
+    // never actually applied (max_lessons_per_student_per_day capped
+    // nothing, max_double_lessons_per_week capped nothing).
     $classOccupied = [];
+    $classDailyCount = [];
+    $classDoubleLessonsThisWeek = 0;
     foreach ($lockedEntries as $entry) {
         $classOccupied[$entry['day_of_week']][$entry['period_id']] = true;
+        $classDailyCount[$entry['day_of_week']] = ($classDailyCount[$entry['day_of_week']] ?? 0) + 1;
     }
+    // Locked double-lesson periods come through as two separate entries
+    // (one per period) sharing a class_subject -- count pairs, not rows.
+    $lockedDoubleRows = array_filter($lockedEntries, fn ($e) => $e['is_double_lesson']);
+    $classDoubleLessonsThisWeek = (int) floor(count($lockedDoubleRows) / 2);
 
     // teacherOccupied[teacher_id][day][period_id] = true, seeded from every
     // OTHER current timetable this term so cross-class conflicts are respected.
@@ -147,8 +158,14 @@ function generate_timetable_for_class(mysqli $conn, int $actorUserId, int $class
                 if ($teacherId !== null && ($teacherDailyCount[$teacherId][$day] ?? 0) >= $settings['max_lessons_per_teacher_per_day']) {
                     continue;
                 }
+                $classLessonsToday = $classDailyCount[$day] ?? 0;
+                if ($classLessonsToday >= $settings['max_lessons_per_student_per_day']) {
+                    continue;
+                }
 
-                if ($isDouble && $remaining >= 2) {
+                if ($isDouble && $remaining >= 2
+                    && ($classLessonsToday + 2) <= $settings['max_lessons_per_student_per_day']
+                    && $classDoubleLessonsThisWeek < $settings['max_double_lessons_per_week']) {
                     for ($i = 0; $i < count($teachingPeriods) - 1; $i++) {
                         $p1 = $teachingPeriods[$i];
                         $p2 = $teachingPeriods[$i + 1];
@@ -174,6 +191,8 @@ function generate_timetable_for_class(mysqli $conn, int $actorUserId, int $class
                         }
                         $remaining -= 2;
                         $addedCount += 2;
+                        $classDailyCount[$day] = ($classDailyCount[$day] ?? 0) + 2;
+                        $classDoubleLessonsThisWeek++;
                         $daysUsedForThisSubject[] = $day;
                         $placed = true;
                         break;
@@ -204,6 +223,7 @@ function generate_timetable_for_class(mysqli $conn, int $actorUserId, int $class
                     }
                     $remaining--;
                     $addedCount++;
+                    $classDailyCount[$day] = ($classDailyCount[$day] ?? 0) + 1;
                     $daysUsedForThisSubject[] = $day;
                     $placed = true;
                     break;

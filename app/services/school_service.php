@@ -72,6 +72,10 @@ function school_row_to_array(array $row): array
         'dos_name' => $row['dos_name'],
         'accountant_name' => $row['accountant_name'],
         'logo_path' => $row['logo_path'],
+        'stamp_path' => $row['stamp_path'] ?? null,
+        'signature_path' => $row['signature_path'] ?? null,
+        'letterhead_path' => $row['letterhead_path'] ?? null,
+        'accent_color' => (string) ($row['accent_color'] ?? 'blue'),
         'status' => (string) $row['status'],
         'created_at' => (string) $row['created_at'],
         'updated_at' => (string) $row['updated_at'],
@@ -350,6 +354,16 @@ function get_school(mysqli $conn, int $schoolId): ?array
     mysqli_stmt_execute($stmt);
     $row = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
     mysqli_stmt_close($stmt);
+
+    return $row ? school_row_to_array($row) : null;
+}
+
+// This deployment serves a single school, so the first non-deleted row is
+// always "the" school — used for branding the header/sidebar/login screen.
+function get_primary_school(mysqli $conn): ?array
+{
+    $result = mysqli_query($conn, 'SELECT * FROM schools WHERE is_deleted = 0 ORDER BY id LIMIT 1');
+    $row = $result ? mysqli_fetch_assoc($result) : null;
 
     return $row ? school_row_to_array($row) : null;
 }

@@ -12,7 +12,7 @@ $termId = (int) ($_GET['term_id'] ?? 0);
 $periods = get_timetable_periods($conn);
 $settings = get_timetable_settings($conn);
 
-$schoolRow = mysqli_fetch_assoc(mysqli_query($conn, 'SELECT name, logo_path FROM schools WHERE is_deleted = 0 ORDER BY id LIMIT 1'));
+$schoolRow = get_primary_school($conn);
 $schoolName = $schoolRow['name'] ?? APP_NAME;
 
 $title = 'Timetable';

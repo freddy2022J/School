@@ -5,7 +5,7 @@ require_once __DIR__ . '/../../app/config/config.php';
 require_once __DIR__ . '/../../app/services/timetable_period_service.php';
 
 $userId = require_authentication(false);
-require_permission($conn, $userId, 'timetable.create', false);
+require_permission($conn, $userId, 'timetable.settings.manage', false);
 
 $error = '';
 $message = '';

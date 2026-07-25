@@ -141,9 +141,10 @@ function register_failed_login_attempt(mysqli $conn, string $username, string $i
 
     $nextCount = ((int) $existing['attempt_count']) + 1;
     $lockedUntil = null;
+    $security = get_security_settings($conn);
 
-    if ($nextCount >= LOGIN_MAX_ATTEMPTS) {
-        $lockedUntil = date('Y-m-d H:i:s', time() + (LOGIN_LOCKOUT_MINUTES * 60));
+    if ($nextCount >= $security['login_max_attempts']) {
+        $lockedUntil = date('Y-m-d H:i:s', time() + ($security['login_lockout_minutes'] * 60));
     }
 
     $sql = 'UPDATE login_attempts SET attempt_count = ?, last_attempt_at = ?, locked_until = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?';
@@ -266,14 +267,16 @@ const DUMMY_PASSWORD_HASH = '$2y$10$THvzur8Q6ls63KnL9fkG4ONSUuK8rAg29U40wiOb9l9r
 
 function get_login_lockout_info(mysqli $conn, string $username, string $ip): array
 {
+    $maxAttempts = get_security_settings($conn)['login_max_attempts'];
+
     $row = get_login_attempt_row($conn, $username, $ip);
     if (!$row) {
-        return ['locked' => false, 'locked_until' => null, 'attempts_remaining' => LOGIN_MAX_ATTEMPTS];
+        return ['locked' => false, 'locked_until' => null, 'attempts_remaining' => $maxAttempts];
     }
 
     $lockedUntil = !empty($row['locked_until']) ? (string) $row['locked_until'] : null;
     $locked = $lockedUntil !== null && strtotime($lockedUntil) > time();
-    $remaining = max(0, LOGIN_MAX_ATTEMPTS - (int) $row['attempt_count']);
+    $remaining = max(0, $maxAttempts - (int) $row['attempt_count']);
 
     return [
         'locked' => $locked,
@@ -286,8 +289,13 @@ function get_dashboard_route_for_role(mysqli $conn, int $userId): string
 {
     // Single source of truth for post-login routing. Every role falls back
     // to the shared dashboard today; give a role its own entry here once a
-    // dedicated dashboard module actually ships for it.
-    $roleDashboards = [];
+    // dedicated dashboard module actually ships for it. Student/Parent land
+    // straight on their results portal -- the generic dashboard's tiles are
+    // all staff-permission-gated and would render almost empty for them.
+    $roleDashboards = [
+        'student' => '/School/modules/marks/my_results.php',
+        'parent' => '/School/modules/marks/child_results.php',
+    ];
 
     $roleId = get_user_role_id($conn, $userId);
     $roleCode = null;

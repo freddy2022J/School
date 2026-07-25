@@ -12,7 +12,7 @@ function insert_audit_log(
     ?array $oldValue,
     ?array $newValue
 ): bool {
-    $sql = 'INSERT INTO audit_logs (user_id, action, table_affected, record_id, old_value, new_value, ip_address) VALUES (?, ?, ?, ?, ?, ?, ?)';
+    $sql = 'INSERT INTO audit_logs (user_id, action, table_affected, record_id, old_value, new_value, ip_address, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
     $stmt = mysqli_prepare($conn, $sql);
     if (!$stmt) {
         log_app_error('Audit prepare failed: ' . mysqli_error($conn));
@@ -22,17 +22,19 @@ function insert_audit_log(
     $oldJson = $oldValue === null ? null : json_encode($oldValue, JSON_UNESCAPED_UNICODE);
     $newJson = $newValue === null ? null : json_encode($newValue, JSON_UNESCAPED_UNICODE);
     $ip = get_client_ip();
+    $userAgent = mb_substr(get_user_agent(), 0, 255);
 
     mysqli_stmt_bind_param(
         $stmt,
-        'ississs',
+        'ississss',
         $userId,
         $action,
         $tableAffected,
         $recordId,
         $oldJson,
         $newJson,
-        $ip
+        $ip,
+        $userAgent
     );
 
     $ok = mysqli_stmt_execute($stmt);

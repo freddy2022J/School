@@ -78,16 +78,16 @@ require __DIR__ . '/../../app/includes/navbar.php';
             <table class="w-full text-xs border-collapse">
                 <thead>
                     <tr class="bg-slate-50">
-                        <th class="px-2 py-2 text-left text-slate-600 sticky left-0 bg-slate-50 border-b border-slate-200">Period</th>
+                        <th class="px-2 py-2 text-left text-slate-600 sticky left-0 top-0 z-20 bg-slate-50 border-b border-slate-200">Period</th>
                         <?php foreach ($settings['working_days'] as $day): ?>
-                            <th class="px-2 py-2 text-left text-slate-600 border-b border-slate-200"><?= h(TIMETABLE_DAY_NAMES[$day]) ?></th>
+                            <th class="px-2 py-2 text-left text-slate-600 sticky top-0 z-10 bg-slate-50 border-b border-slate-200"><?= h(TIMETABLE_DAY_NAMES[$day]) ?></th>
                         <?php endforeach; ?>
                     </tr>
                 </thead>
                 <tbody>
                     <?php foreach ($periods as $period): ?>
                         <tr class="border-b border-slate-100">
-                            <td class="px-2 py-2 font-medium text-slate-700 sticky left-0 bg-white whitespace-nowrap"><?= h($period['name']) ?></td>
+                            <td class="px-2 py-2 font-medium text-slate-700 sticky left-0 z-10 bg-white whitespace-nowrap"><?= h($period['name']) ?></td>
                             <?php if (!$period['is_teaching_period']): ?>
                                 <td colspan="<?= count($settings['working_days']) ?>" class="px-2 py-2 text-center text-slate-400 bg-slate-50 italic"><?= h($period['name']) ?></td>
                             <?php else: ?>
@@ -95,8 +95,9 @@ require __DIR__ . '/../../app/includes/navbar.php';
                                     <?php $entry = $grid[$day][$period['id']] ?? null; ?>
                                     <td class="px-2 py-2 align-top min-w-[120px]">
                                         <?php if ($entry): ?>
-                                            <div class="rounded-lg border border-blue-200 bg-blue-50 p-2">
-                                                <div class="font-semibold text-slate-800"><?= h((string) $entry['subject_name']) ?></div>
+                                            <?php $subjectColor = timetable_subject_color((string) ($entry['subject_code'] ?? $entry['subject_name'])); ?>
+                                            <div class="rounded-lg border <?= h($subjectColor['border']) ?> <?= h($subjectColor['bg']) ?> p-2">
+                                                <div class="font-semibold <?= h($subjectColor['text']) ?>"><?= h((string) $entry['subject_name']) ?></div>
                                                 <div class="text-slate-500"><?= h((string) $entry['class_name']) ?><?= !empty($entry['stream_name']) ? ' — ' . h((string) $entry['stream_name']) : '' ?></div>
                                             </div>
                                         <?php else: ?>

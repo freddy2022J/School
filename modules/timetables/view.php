@@ -104,16 +104,16 @@ $statusColors = ['draft' => 'bg-amber-100 text-amber-700', 'published' => 'bg-gr
             <table class="w-full text-xs border-collapse">
                 <thead>
                     <tr class="bg-slate-50">
-                        <th class="px-2 py-2 text-left text-slate-600 sticky left-0 bg-slate-50 border-b border-slate-200">Period</th>
+                        <th class="px-2 py-2 text-left text-slate-600 sticky left-0 top-0 z-20 bg-slate-50 border-b border-slate-200">Period</th>
                         <?php foreach ($settings['working_days'] as $day): ?>
-                            <th class="px-2 py-2 text-left text-slate-600 border-b border-slate-200"><?= h(TIMETABLE_DAY_NAMES[$day]) ?></th>
+                            <th class="px-2 py-2 text-left text-slate-600 sticky top-0 z-10 bg-slate-50 border-b border-slate-200"><?= h(TIMETABLE_DAY_NAMES[$day]) ?></th>
                         <?php endforeach; ?>
                     </tr>
                 </thead>
                 <tbody>
                     <?php foreach ($periods as $period): ?>
                         <tr class="border-b border-slate-100">
-                            <td class="px-2 py-2 font-medium text-slate-700 sticky left-0 bg-white whitespace-nowrap">
+                            <td class="px-2 py-2 font-medium text-slate-700 sticky left-0 z-10 bg-white whitespace-nowrap">
                                 <?= h($period['name']) ?><br><span class="text-slate-400"><?= h(substr($period['start_time'], 0, 5)) ?>-<?= h(substr($period['end_time'], 0, 5)) ?></span>
                             </td>
                             <?php if (!$period['is_teaching_period']): ?>
@@ -123,8 +123,9 @@ $statusColors = ['draft' => 'bg-amber-100 text-amber-700', 'published' => 'bg-gr
                                     <?php $entry = $grid[$day][$period['id']] ?? null; ?>
                                     <td class="px-2 py-2 align-top min-w-[140px]">
                                         <?php if ($entry): ?>
-                                            <div class="rounded-lg border <?= $entry['is_locked'] ? 'border-amber-300 bg-amber-50' : 'border-blue-200 bg-blue-50' ?> p-2">
-                                                <div class="font-semibold text-slate-800"><?= h((string) $entry['subject_name']) ?><?= $entry['is_locked'] ? ' 🔒' : '' ?></div>
+                                            <?php $subjectColor = timetable_subject_color((string) ($entry['subject_code'] ?? $entry['subject_name'])); ?>
+                                            <div class="rounded-lg border <?= $entry['is_locked'] ? 'border-amber-300 bg-amber-50' : h($subjectColor['border']) . ' ' . h($subjectColor['bg']) ?> p-2">
+                                                <div class="font-semibold <?= $entry['is_locked'] ? 'text-slate-800' : h($subjectColor['text']) ?>"><?= h((string) $entry['subject_name']) ?><?= $entry['is_locked'] ? ' 🔒' : '' ?></div>
                                                 <div class="text-slate-500"><?= h((string) ($entry['teacher_name'] ?? 'Unassigned')) ?></div>
                                                 <?php if ($canEdit || $canAdjust): ?>
                                                 <div class="mt-1 flex flex-wrap gap-1">

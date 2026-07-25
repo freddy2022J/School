@@ -31,7 +31,13 @@ require __DIR__ . '/../../app/includes/header.php';
 require __DIR__ . '/../../app/includes/navbar.php';
 
 $severityColors = ['critical' => 'bg-red-100 text-red-700', 'warning' => 'bg-amber-100 text-amber-700'];
-$typeLabels = ['teacher_conflict' => 'Teacher Conflict', 'exceeded_workload' => 'Exceeded Workload', 'missing_subject_hours' => 'Missing Subject Hours'];
+$typeLabels = [
+    'teacher_conflict' => 'Teacher Conflict',
+    'exceeded_weekly_hours' => 'Exceeded Weekly Hours',
+    'exceeded_daily_hours' => 'Exceeded Daily Hours',
+    'missing_subject_hours' => 'Missing Subject Hours',
+    'missing_teacher' => 'Missing Teacher',
+];
 ?>
 <div class="flex min-h-screen">
     <?php require __DIR__ . '/../../app/includes/sidebar.php'; ?>

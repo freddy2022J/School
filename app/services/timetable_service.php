@@ -701,7 +701,7 @@ function detect_conflicts(mysqli $conn, int $termId): array
     if ($result2) {
         while ($row = mysqli_fetch_assoc($result2)) {
             $conflicts[] = [
-                'type' => 'exceeded_workload',
+                'type' => 'exceeded_weekly_hours',
                 'severity' => 'warning',
                 'description' => $row['teacher_name'] . ' has ' . $row['lesson_count'] . ' lessons this week, above the configured maximum of ' . $settings['max_lessons_per_teacher_per_week'] . '.',
                 'suggested_solution' => 'Reassign some lessons to another teacher or raise the weekly maximum in Timetable Settings.',
@@ -725,7 +725,7 @@ function detect_conflicts(mysqli $conn, int $termId): array
     if ($result3) {
         while ($row = mysqli_fetch_assoc($result3)) {
             $conflicts[] = [
-                'type' => 'exceeded_workload',
+                'type' => 'exceeded_daily_hours',
                 'severity' => 'warning',
                 'description' => $row['teacher_name'] . ' has ' . $row['lesson_count'] . ' lessons on ' . TIMETABLE_DAY_NAMES[(int) $row['day_of_week']] . ', above the configured daily maximum of ' . $settings['max_lessons_per_teacher_per_day'] . '.',
                 'suggested_solution' => 'Move a lesson to a different day.',
@@ -760,6 +760,34 @@ function detect_conflicts(mysqli $conn, int $termId): array
         }
     }
     mysqli_stmt_close($stmt4);
+
+    // Missing teacher: a class_subject that needs lessons scheduled but has
+    // no teacher assigned at all -- the generator silently skips these
+    // rather than erroring, so without this check an unstaffed subject just
+    // never appears on any timetable with no visible signal why.
+    $sql5 = "SELECT s.name AS subject_name, c.name AS class_name
+            FROM class_subjects cs
+            JOIN subjects s ON s.id = cs.subject_id
+            JOIN classes c ON c.id = cs.class_id
+            WHERE cs.academic_year_id = (SELECT academic_year_id FROM terms WHERE id = ?)
+              AND cs.is_deleted = 0 AND cs.status = 'active'
+              AND cs.teacher_user_id IS NULL
+              AND cs.lessons_per_week IS NOT NULL AND cs.lessons_per_week > 0";
+    $stmt5 = mysqli_prepare($conn, $sql5);
+    mysqli_stmt_bind_param($stmt5, 'i', $termId);
+    mysqli_stmt_execute($stmt5);
+    $result5 = mysqli_stmt_get_result($stmt5);
+    if ($result5) {
+        while ($row = mysqli_fetch_assoc($result5)) {
+            $conflicts[] = [
+                'type' => 'missing_teacher',
+                'severity' => 'critical',
+                'description' => $row['class_name'] . ' — ' . $row['subject_name'] . ' has no teacher assigned, so it cannot be scheduled.',
+                'suggested_solution' => 'Allocate a teacher to this class/subject in Teacher Allocation, then re-run the generator.',
+            ];
+        }
+    }
+    mysqli_stmt_close($stmt5);
 
     return $conflicts;
 }
@@ -879,4 +907,94 @@ function get_school_timetable_summary(mysqli $conn, int $termId): array
     $result = mysqli_stmt_get_result($stmt);
 
     return $result ? mysqli_fetch_all($result, MYSQLI_ASSOC) : [];
+}
+
+// Feature 8.3 "Daily Timetable" -- every existing view in this module is a
+// full week; this is the only one scoped to a single day, with optional
+// department/class/teacher/subject/period filters layered on top.
+function get_daily_timetable(mysqli $conn, int $termId, int $dayOfWeek, array $filters = []): array
+{
+    $where = ['t.term_id = ?', 't.is_current = 1', 't.is_deleted = 0', 'en.day_of_week = ?'];
+    $params = [$termId, $dayOfWeek];
+    $types = 'ii';
+
+    if (!empty($filters['department_id'])) {
+        $where[] = 's.department_id = ?';
+        $params[] = (int) $filters['department_id'];
+        $types .= 'i';
+    }
+    if (!empty($filters['class_id'])) {
+        $where[] = 't.class_id = ?';
+        $params[] = (int) $filters['class_id'];
+        $types .= 'i';
+    }
+    if (!empty($filters['teacher_user_id'])) {
+        $where[] = 'en.teacher_user_id = ?';
+        $params[] = (int) $filters['teacher_user_id'];
+        $types .= 'i';
+    }
+    if (!empty($filters['subject_id'])) {
+        $where[] = 'cs.subject_id = ?';
+        $params[] = (int) $filters['subject_id'];
+        $types .= 'i';
+    }
+    if (!empty($filters['period_id'])) {
+        $where[] = 'en.period_id = ?';
+        $params[] = (int) $filters['period_id'];
+        $types .= 'i';
+    }
+
+    $whereSql = implode(' AND ', $where);
+    $sql = "SELECT en.*, p.name AS period_name, p.period_order,
+                s.name AS subject_name, s.code AS subject_code,
+                cs.is_double_lesson, cs.has_practical, cs.has_lab,
+                c.name AS class_name, u.full_name AS teacher_name
+            FROM timetable_entries en
+            JOIN timetables t ON t.id = en.timetable_id
+            JOIN timetable_periods p ON p.id = en.period_id
+            JOIN class_subjects cs ON cs.id = en.class_subject_id
+            JOIN subjects s ON s.id = cs.subject_id
+            JOIN classes c ON c.id = t.class_id
+            LEFT JOIN users u ON u.id = en.teacher_user_id
+            WHERE $whereSql
+            ORDER BY p.period_order ASC, c.display_order ASC";
+    $stmt = mysqli_prepare($conn, $sql);
+    mysqli_stmt_bind_param($stmt, $types, ...$params);
+    mysqli_stmt_execute($stmt);
+    $result = mysqli_stmt_get_result($stmt);
+
+    $rows = [];
+    if ($result) {
+        while ($row = mysqli_fetch_assoc($result)) {
+            $entry = entry_row_to_array($row);
+            $entry['class_name'] = $row['class_name'];
+            $rows[] = $entry;
+        }
+    }
+    mysqli_stmt_close($stmt);
+
+    return $rows;
+}
+
+// Deterministic per-subject color for lesson cards in the grid views. There
+// is no color column on `subjects` (and adding one is out of scope for a
+// display-only concern) -- hashing the subject code into a fixed palette
+// gives every subject a consistent color across every view/session without
+// a schema change. Amber is deliberately excluded: view.php already uses
+// amber/lock-icon to mean "locked lesson", and a subject landing on the same
+// hue would read as locked when it isn't.
+function timetable_subject_color(string $subjectCode): array
+{
+    $palette = [
+        ['border' => 'border-blue-200', 'bg' => 'bg-blue-50', 'text' => 'text-blue-800'],
+        ['border' => 'border-emerald-200', 'bg' => 'bg-emerald-50', 'text' => 'text-emerald-800'],
+        ['border' => 'border-violet-200', 'bg' => 'bg-violet-50', 'text' => 'text-violet-800'],
+        ['border' => 'border-rose-200', 'bg' => 'bg-rose-50', 'text' => 'text-rose-800'],
+        ['border' => 'border-cyan-200', 'bg' => 'bg-cyan-50', 'text' => 'text-cyan-800'],
+        ['border' => 'border-indigo-200', 'bg' => 'bg-indigo-50', 'text' => 'text-indigo-800'],
+        ['border' => 'border-fuchsia-200', 'bg' => 'bg-fuchsia-50', 'text' => 'text-fuchsia-800'],
+        ['border' => 'border-orange-200', 'bg' => 'bg-orange-50', 'text' => 'text-orange-800'],
+    ];
+
+    return $palette[crc32($subjectCode) % count($palette)];
 }
